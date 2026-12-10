@@ -642,8 +642,41 @@ function reconcileOverlayWindows() {
   }
 }
 
+// Silent levels are deduplicated: once a silent value has been delivered, more
+// silent values from the same source are only re-sent as a slow keepalive (so
+// the settings meter's 1 s stale timeout never fires and nothing changes on screen).
+const SILENT_AUDIO_LEVEL = 0.002;
+const SILENT_KEEPALIVE_MS = 500;
+const lastAudioSend = {
+  overlay: { value: null, source: null, at: 0 },
+  settings: { value: null, source: null, at: 0, isPaused: null }
+};
+
+function shouldSendAudioLevel(target, value, source, now, extraUnchanged = true) {
+  const isSilent = value < SILENT_AUDIO_LEVEL;
+  const wasSilent = target.value !== null && target.value < SILENT_AUDIO_LEVEL;
+  if (isSilent && wasSilent && target.source === source && extraUnchanged && now - target.at < SILENT_KEEPALIVE_MS) {
+    return false;
+  }
+  target.value = value;
+  target.source = source;
+  target.at = now;
+  return true;
+}
+
+function resetAudioSendState(target) {
+  target.value = null;
+  target.source = null;
+  target.at = 0;
+}
+
 function sendAudioLevel(value, source) {
-  if (!isPaused) {
+  const now = Date.now();
+
+  // Overlays ignore levels while paused or hidden, and there may be none open.
+  if (isPaused || isHidden || !hasActiveOverlayWindows()) {
+    resetAudioSendState(lastAudioSend.overlay);
+  } else if (shouldSendAudioLevel(lastAudioSend.overlay, value, source, now)) {
     for (const overlayWindow of getActiveOverlayWindows()) {
       overlayWindow.webContents.send("audio-level", {
         value,
@@ -652,7 +685,21 @@ function sendAudioLevel(value, source) {
     }
   }
 
-  if (settingsWindow && !settingsWindow.isDestroyed()) {
+  // The settings meter keeps working while the overlay is paused or hidden;
+  // it only stops receiving levels while its own window is not visible.
+  const settingsVisible = settingsWindow &&
+    !settingsWindow.isDestroyed() &&
+    settingsWindow.isVisible() &&
+    !settingsWindow.isMinimized();
+  if (!settingsVisible) {
+    resetAudioSendState(lastAudioSend.settings);
+    return;
+  }
+
+  const settingsTarget = lastAudioSend.settings;
+  const pausedUnchanged = settingsTarget.isPaused === isPaused;
+  if (shouldSendAudioLevel(settingsTarget, value, source, now, pausedUnchanged)) {
+    settingsTarget.isPaused = isPaused;
     settingsWindow.webContents.send("audio-level", {
       value,
       source,
