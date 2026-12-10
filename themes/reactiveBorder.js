@@ -1,17 +1,16 @@
 (() => {
-  const {
-    getGlowMultiplier,
-    resolveAnimatedColor,
-    getCachedColor,
-    buildEdgeGradient,
-    getCachedBorderGeometry,
-    hexToHsl,
-    applyOptimizedShadow,
-    getPerformanceMultiplier
-  } = window.ParalineShared;
+  const { getGlowMultiplier, hexToRgb } = window.ParalineShared;
 
-  const RAINBOW_BORDER_INSET = 0;
-  const RAINBOW_SEGMENT_LENGTH = 72;
+  // Gradient stop spacing along each edge (px). Matches the landing preview.
+  const SEGMENT_LENGTH = 64;
+  const PERFORMANCE_SEGMENT_LENGTH = 96;
+  const MAX_STOPS = 257;
+
+  const DEFAULT_FRAME_DELTA = 1 / 60;
+  const MAX_FRAME_DELTA = 0.05;
+  const MIN_FRAME_DELTA = 0.001;
+
+  const BACKING_STROKE = "rgba(255, 255, 255, 0.05)";
 
   const REACTIVE_BORDER_STYLES = {
     rainbow: { mode: "rainbow", saturation: 92, lightness: 64 },
@@ -20,16 +19,124 @@
     warmGlow: { mode: "range", hueA: 22, hueB: 48, saturation: 96, lightness: 68 }
   };
 
+  // Layered vector glow recipes. `width` is a multiple of the core thickness and
+  // `alpha` a multiple of the current opacity. The core pass is never scaled by
+  // glow strength so the border line itself stays crisp.
+  // quality mirrors ReactiveBorderPreview.tsx exactly; balanced trims the outer
+  // halo slightly; performance keeps a single halo plus the core.
+  const GLOW_PASSES = {
+    quality: [
+      { width: 6.0, alpha: 0.12, halo: true },
+      { width: 3.0, alpha: 0.32, halo: true },
+      { width: 1.0, alpha: 1.0, halo: false }
+    ],
+    balanced: [
+      { width: 5.6, alpha: 0.115, halo: true },
+      { width: 3.0, alpha: 0.32, halo: true },
+      { width: 1.0, alpha: 1.0, halo: false }
+    ],
+    performance: [
+      { width: 3.6, alpha: 0.22, halo: true },
+      { width: 1.0, alpha: 1.0, halo: false }
+    ]
+  };
+
+  // Hue flow is integrated frame-by-frame so audio-driven speed changes only
+  // ever accelerate the flow; they never rescale the total elapsed time.
+  let lastTime = null;
+  let hueOffset = 0;
+
+  let paletteCacheKey = null;
+  let paletteCacheValue = null;
+
+  const edgeBuffer = [
+    { x1: 0, y1: 0, x2: 0, y2: 0, startDistance: 0, gradient: null },
+    { x1: 0, y1: 0, x2: 0, y2: 0, startDistance: 0, gradient: null },
+    { x1: 0, y1: 0, x2: 0, y2: 0, startDistance: 0, gradient: null },
+    { x1: 0, y1: 0, x2: 0, y2: 0, startDistance: 0, gradient: null }
+  ];
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function fract(value) {
+    return value - Math.floor(value);
+  }
+
+  function getCustomPalette(customColors) {
+    if (!Array.isArray(customColors)) {
+      return null;
+    }
+
+    const key = JSON.stringify(customColors);
+    if (key === paletteCacheKey) {
+      return paletteCacheValue;
+    }
+
+    const parsed = [];
+    for (const color of customColors) {
+      const rgb = hexToRgb(color);
+      if (rgb) {
+        parsed.push(rgb);
+      }
+    }
+
+    paletteCacheKey = key;
+    paletteCacheValue = parsed.length > 0 ? parsed : null;
+    return paletteCacheValue;
+  }
+
   function getReactiveColorStyle(settings, colorModulation, dynamicHue) {
-    if (colorModulation && colorModulation.enabled && typeof dynamicHue === "number") {
+    if (colorModulation && colorModulation.enabled && Number.isFinite(dynamicHue)) {
       return { mode: "single", hue: dynamicHue, saturation: 95, lightness: 60 };
     }
-    if (settings.colorStyle === "custom" && settings.customColors && settings.customColors.length >= 2) {
-      const hsl1 = hexToHsl(settings.customColors[0]);
-      const hsl2 = hexToHsl(settings.customColors[1]);
-      return { mode: "range", hueA: hsl1.h, hueB: hsl2.h, saturation: hsl1.s, lightness: hsl1.l };
+
+    if (settings.colorStyle === "custom") {
+      const palette = getCustomPalette(settings.customColors);
+      if (palette) {
+        return { mode: "palette", colors: palette };
+      }
+      return REACTIVE_BORDER_STYLES.rainbow;
     }
+
     return REACTIVE_BORDER_STYLES[settings.colorStyle] || REACTIVE_BORDER_STYLES.rainbow;
+  }
+
+  // `position` is the normalized place on the color loop in [0, 1).
+  function resolveReactiveColor(style, position, alpha) {
+    if (style.mode === "rainbow") {
+      return `hsla(${(position * 360).toFixed(1)}, ${style.saturation}%, ${style.lightness}%, ${alpha})`;
+    }
+
+    if (style.mode === "single") {
+      return `hsla(${style.hue.toFixed(1)}, ${style.saturation}%, ${style.lightness}%, ${alpha})`;
+    }
+
+    if (style.mode === "palette") {
+      const colors = style.colors;
+      const count = colors.length;
+      if (count === 1) {
+        const [r, g, b] = colors[0];
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+
+      // Cyclic interpolation a -> b -> c -> a so the loop closes seamlessly.
+      const scaled = position * count;
+      const index = Math.floor(scaled) % count;
+      const linear = scaled - Math.floor(scaled);
+      const mix = linear * linear * (3 - 2 * linear);
+      const from = colors[index];
+      const to = colors[(index + 1) % count];
+      const r = Math.round(from[0] + (to[0] - from[0]) * mix);
+      const g = Math.round(from[1] + (to[1] - from[1]) * mix);
+      const b = Math.round(from[2] + (to[2] - from[2]) * mix);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    const blend = Math.sin(position * Math.PI * 2) * 0.5 + 0.5;
+    const hue = style.hueA + (style.hueB - style.hueA) * blend;
+    return `hsla(${hue.toFixed(1)}, ${style.saturation}%, ${style.lightness}%, ${alpha})`;
   }
 
   function getReactiveIntensityMultiplier(settings) {
@@ -55,59 +162,77 @@
     return base;
   }
 
-  // --- Pre-allocated reusable buffer for color stops ---
-  // Eliminates per-frame array/object allocations in the hot render loop.
-  const MAX_REACTIVE_STOPS = 257;
-  const reactiveColorStops = Array.from({ length: MAX_REACTIVE_STOPS }, () => ({ position: 0, color: "" }));
+  function getReactiveThicknessBase(settings) {
+    const custom = Number.isFinite(settings.customThickness)
+      ? clamp(settings.customThickness, 1, 20)
+      : null;
 
-  // Optimized: Batch all segments into a single stroke per edge using CanvasGradient.
-  // Reduces draw calls from O(segments) to O(1) per edge while preserving gradient colors.
-  function drawReactiveBorderEdge(context, options) {
-    const {
-      x1,
-      y1,
-      x2,
-      y2,
-      startDistance,
-      perimeter,
-      colorStyle,
-      hueOffset,
-      thickness,
-      glowBlur,
-      opacity,
-      performanceMode = 'balanced'
-    } = options;
+    if (settings.borderThickness === "thin") return 2.15;
+    if (settings.borderThickness === "medium") return 3;
+    if (settings.borderThickness === "thick") return 4.25;
 
-    const edgeLength = Math.hypot(x2 - x1, y2 - y1);
-    const segmentCount = Math.max(1, Math.ceil(edgeLength / RAINBOW_SEGMENT_LENGTH));
-    const stopCount = Math.min(segmentCount + 1, MAX_REACTIVE_STOPS);
-    const stopDivisor = Math.max(1, stopCount - 1);
-    const perfMultiplier = getPerformanceMultiplier(performanceMode);
-    const optimizedBlur = glowBlur * perfMultiplier;
+    // "custom" (or an unrecognized value) uses the custom slider when present.
+    return custom !== null ? custom : 2.15;
+  }
 
-    // Build color stops into pre-allocated buffer — one per segment boundary
-    for (let index = 0; index < stopCount; index++) {
-      const t = index / stopDivisor;
-      const normalizedDistance = (startDistance + edgeLength * t) / perimeter;
-      const color = getCachedColor(colorStyle, normalizedDistance, hueOffset, opacity, 0);
-      reactiveColorStops[index].position = t;
-      reactiveColorStops[index].color = color;
+  // 1.0 = medium. Custom slider value 30 (shown as 3.0 in settings) equals medium.
+  function getReactiveGlowMultiplier(settings) {
+    if (settings.glowStrength === "custom") {
+      const raw = Number.isFinite(settings.customGlowStrength)
+        ? settings.customGlowStrength
+        : (Number.isFinite(settings.customGlow) ? settings.customGlow : 30);
+      return clamp(raw / 30, 0.2, 3.4);
     }
 
-    // Create gradient along the edge and draw with a single stroke
-    const gradient = buildEdgeGradient(context, x1, y1, x2, y2, reactiveColorStops, stopCount);
+    return getGlowMultiplier(settings.glowStrength);
+  }
 
-    context.beginPath();
-    context.moveTo(x1, y1);
-    context.lineTo(x2, y2);
-    context.strokeStyle = gradient;
-    context.lineWidth = thickness;
+  function advanceHueOffset(time, speed) {
+    if (!Number.isFinite(time)) {
+      return hueOffset;
+    }
 
-    // Apply shadow once per edge using the midpoint color for glow
-    const midColor = reactiveColorStops[Math.floor(stopCount / 2)].color;
-    applyOptimizedShadow(context, midColor, optimizedBlur, performanceMode);
+    let delta;
+    if (lastTime === null) {
+      delta = DEFAULT_FRAME_DELTA;
+    } else {
+      const raw = time - lastTime;
+      if (raw === 0) {
+        // Paused, or redrawn without the clock advancing: hold the flow still.
+        delta = 0;
+      } else if (raw < 0) {
+        // Clock reset: resync and keep flowing from the current offset.
+        delta = DEFAULT_FRAME_DELTA;
+      } else {
+        delta = Math.min(MAX_FRAME_DELTA, Math.max(MIN_FRAME_DELTA, raw));
+      }
+    }
+    lastTime = time;
 
-    context.stroke();
+    if (Number.isFinite(speed)) {
+      hueOffset = ((hueOffset + delta * speed) % 360 + 360) % 360;
+    }
+    return hueOffset;
+  }
+
+  function buildReactiveEdgeGradient(context, edge, perimeter, phase, style, alpha, segmentLength) {
+    const edgeLength = Math.hypot(edge.x2 - edge.x1, edge.y2 - edge.y1);
+    const segmentCount = Math.max(1, Math.ceil(edgeLength / segmentLength));
+    const stopCount = Math.min(segmentCount + 1, MAX_STOPS);
+    const stopDivisor = Math.max(1, stopCount - 1);
+    const gradient = context.createLinearGradient(edge.x1, edge.y1, edge.x2, edge.y2);
+
+    for (let index = 0; index < stopCount; index++) {
+      const t = index / stopDivisor;
+      const normalizedDistance = (edge.startDistance + edgeLength * t) / perimeter;
+      gradient.addColorStop(t, resolveReactiveColor(style, fract(normalizedDistance + phase), alpha));
+    }
+
+    return gradient;
+  }
+
+  function getStartDistance(edgeInfo, fallback) {
+    return edgeInfo && Number.isFinite(edgeInfo.startDistance) ? edgeInfo.startDistance : fallback;
   }
 
   function drawReactiveBorder(options) {
@@ -117,90 +242,136 @@
       height,
       time,
       smoothedLevel,
-      settings,
-      performanceMode = 'balanced',
+      settings = {},
+      performanceMode = "balanced",
       colorModulation,
       dynamicHue
     } = options;
 
-    const reactiveStyle = getReactiveColorStyle(settings, colorModulation, dynamicHue);
-    const intensityMultiplier = getReactiveIntensityMultiplier(settings);
-    const glowMultiplier = getGlowMultiplier(settings.glowStrength);
-    const thicknessBase = (settings.borderThickness === "custom" && typeof settings.customThickness === "number")
-      ? settings.customThickness
-      : (typeof settings.customThickness === "number" && !["thin", "medium", "thick"].includes(settings.borderThickness))
-        ? settings.customThickness
-        : settings.borderThickness === "thick"
-          ? 4.25
-          : settings.borderThickness === "medium"
-            ? 3
-            : (settings.borderThickness === "thin" ? 2.15 : (typeof settings.customThickness === "number" ? settings.customThickness : 2.15));
-    const thickness = thicknessBase + smoothedLevel * 1.15 * intensityMultiplier;
-    const edgeOffset = Math.max(1, thickness * 0.5) + 1;
+    if (!context || !(width > 0) || !(height > 0)) {
+      return;
+    }
 
-    // Use cached border geometry — only recomputed when dimensions or offset change
-    const geo = getCachedBorderGeometry(width, height, edgeOffset);
-    const { left, top, right, bottom, horizontal, vertical } = geo;
+    const level = Number.isFinite(smoothedLevel) ? clamp(smoothedLevel, 0, 1.5) : 0;
+    const intensityMultiplier = getReactiveIntensityMultiplier(settings);
+    const glowMultiplier = getReactiveGlowMultiplier(settings);
+    const style = getReactiveColorStyle(settings, colorModulation, dynamicHue);
 
     const panoramic = settings.panoramic;
-    const isPanoramicActive = Boolean(panoramic && panoramic.perimeter && panoramic.edges);
-    const perimeter = isPanoramicActive ? panoramic.perimeter : geo.perimeter;
-
-    const speed = (32 + smoothedLevel * 180 * intensityMultiplier) * ((!isPanoramicActive && settings.isMirrored) ? -1 : 1);
-    const hueOffset = time * speed;
-    const glowBlur = (7 + smoothedLevel * 10) * glowMultiplier;
-    const opacity = 0.54 + smoothedLevel * 0.18 * intensityMultiplier;
-
+    const isPanoramicActive = Boolean(panoramic && Number.isFinite(panoramic.perimeter) && panoramic.perimeter > 0 && panoramic.edges);
     const suppressed = settings.suppressedEdges || {};
-    const hasSuppression = suppressed.left || suppressed.right || suppressed.top || suppressed.bottom;
 
-    context.globalAlpha = 1;
+    // Audio-reactive physics (medium intensity == landing preview values).
+    const thickness = getReactiveThicknessBase(settings) + level * 1.6 * intensityMultiplier;
+    const opacity = clamp(0.54 + level * 0.22 * intensityMultiplier, 0, 1);
+    const direction = (!isPanoramicActive && settings.isMirrored) ? -1 : 1;
+    const speed = (40 + level * 140 * intensityMultiplier) * direction;
+    const phase = advanceHueOffset(time, speed) / 360;
+
+    const activeTop = !suppressed.top && (!isPanoramicActive || Boolean(panoramic.edges.top));
+    const activeRight = !suppressed.right && (!isPanoramicActive || Boolean(panoramic.edges.right));
+    const activeBottom = !suppressed.bottom && (!isPanoramicActive || Boolean(panoramic.edges.bottom));
+    const activeLeft = !suppressed.left && (!isPanoramicActive || Boolean(panoramic.edges.left));
+
+    if (!activeTop && !activeRight && !activeBottom && !activeLeft) {
+      return;
+    }
+
+    // Inset only the edges that are drawn so halos stay on-screen. Edges facing a
+    // neighboring display run flush to the canvas so borders meet across the seam.
+    const edgeOffset = Math.max(1, thickness * 0.5) + 1.5;
+    const left = activeLeft ? edgeOffset : 0;
+    const top = activeTop ? edgeOffset : 0;
+    const right = Math.max(left + 1, activeRight ? width - edgeOffset : width);
+    const bottom = Math.max(top + 1, activeBottom ? height - edgeOffset : height);
+
+    // Distances are measured in canvas coordinates from each edge's canvas corner,
+    // matching the panoramic startDistance convention in multiMonitorHelper.js.
+    const perimeter = isPanoramicActive ? panoramic.perimeter : 2 * (width + height);
+    const edgesInfo = isPanoramicActive ? panoramic.edges : null;
+    const topStart = getStartDistance(edgesInfo && edgesInfo.top, 0);
+    const rightStart = getStartDistance(edgesInfo && edgesInfo.right, width);
+    const bottomStart = getStartDistance(edgesInfo && edgesInfo.bottom, width + height);
+    const leftStart = getStartDistance(edgesInfo && edgesInfo.left, width * 2 + height);
+
+    let edgeCount = 0;
+    function pushEdge(x1, y1, x2, y2, startDistance) {
+      const edge = edgeBuffer[edgeCount++];
+      edge.x1 = x1;
+      edge.y1 = y1;
+      edge.x2 = x2;
+      edge.y2 = y2;
+      edge.startDistance = startDistance;
+    }
+
+    if (activeTop) pushEdge(left, top, right, top, topStart + left);
+    if (activeRight) pushEdge(right, top, right, bottom, rightStart + top);
+    if (activeBottom) pushEdge(right, bottom, left, bottom, bottomStart + (width - right));
+    if (activeLeft) pushEdge(left, bottom, left, top, leftStart + (height - bottom));
+
+    const passes = GLOW_PASSES[performanceMode] || GLOW_PASSES.balanced;
+    const segmentLength = performanceMode === "performance" ? PERFORMANCE_SEGMENT_LENGTH : SEGMENT_LENGTH;
+    const haloWidthScale = 0.75 + 0.25 * glowMultiplier;
+    const haloAlphaScale = Math.pow(glowMultiplier, 0.8);
+    const stopAlpha = opacity.toFixed(3);
+
+    for (let index = 0; index < edgeCount; index++) {
+      const edge = edgeBuffer[index];
+      edge.gradient = buildReactiveEdgeGradient(context, edge, perimeter, phase, style, stopAlpha, segmentLength);
+    }
+
+    // Always assign absolute globalAlpha values (never read-modify-write) so the
+    // dual-theme layerContext proxy can scale each assignment by layer opacity.
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
     context.lineCap = "round";
     context.lineJoin = "round";
-    context.shadowBlur = 0;
-    context.strokeStyle = "rgba(255, 255, 255, 0.06)";
+
+    // Subtle inner backing line
+    context.globalAlpha = 1;
+    context.strokeStyle = BACKING_STROKE;
     context.lineWidth = thickness + 0.8;
-
-    if (!hasSuppression) {
-      context.strokeRect(left, top, horizontal, vertical);
+    context.beginPath();
+    if (activeTop && activeRight && activeBottom && activeLeft) {
+      context.rect(left, top, right - left, bottom - top);
     } else {
-      context.beginPath();
-      if (!suppressed.top && (!isPanoramicActive || panoramic.edges.top)) {
-        context.moveTo(left, top);
-        context.lineTo(right, top);
+      for (let index = 0; index < edgeCount; index++) {
+        const edge = edgeBuffer[index];
+        context.moveTo(edge.x1, edge.y1);
+        context.lineTo(edge.x2, edge.y2);
       }
-      if (!suppressed.right && (!isPanoramicActive || panoramic.edges.right)) {
-        context.moveTo(right, top);
-        context.lineTo(right, bottom);
+    }
+    context.stroke();
+
+    // Layered vector glow: every halo pass for all edges first, then the cores,
+    // so a neighbor's halo never dulls a crisp core line at the corners.
+    for (const pass of passes) {
+      if (pass.halo) {
+        context.lineWidth = thickness * Math.max(1, pass.width * haloWidthScale);
+        context.globalAlpha = clamp(opacity * pass.alpha * haloAlphaScale, 0, 1);
+      } else {
+        context.lineWidth = thickness * pass.width;
+        context.globalAlpha = clamp(opacity * pass.alpha, 0, 1);
       }
-      if (!suppressed.bottom && (!isPanoramicActive || panoramic.edges.bottom)) {
-        context.moveTo(right, bottom);
-        context.lineTo(left, bottom);
+
+      for (let index = 0; index < edgeCount; index++) {
+        const edge = edgeBuffer[index];
+        context.strokeStyle = edge.gradient;
+        context.beginPath();
+        context.moveTo(edge.x1, edge.y1);
+        context.lineTo(edge.x2, edge.y2);
+        context.stroke();
       }
-      if (!suppressed.left && (!isPanoramicActive || panoramic.edges.left)) {
-        context.moveTo(left, bottom);
-        context.lineTo(left, top);
-      }
-      context.stroke();
     }
 
-    const topStart = isPanoramicActive && panoramic.edges.top ? panoramic.edges.top.startDistance : 0;
-    const rightStart = isPanoramicActive && panoramic.edges.right ? panoramic.edges.right.startDistance : horizontal;
-    const bottomStart = isPanoramicActive && panoramic.edges.bottom ? panoramic.edges.bottom.startDistance : horizontal + vertical;
-    const leftStart = isPanoramicActive && panoramic.edges.left ? panoramic.edges.left.startDistance : horizontal * 2 + vertical;
+    for (let index = 0; index < edgeCount; index++) {
+      edgeBuffer[index].gradient = null;
+    }
 
-    if (!suppressed.top && (!isPanoramicActive || panoramic.edges.top)) {
-      drawReactiveBorderEdge(context, { x1: left, y1: top, x2: right, y2: top, startDistance: topStart, perimeter, colorStyle: reactiveStyle, hueOffset, thickness, glowBlur, opacity, performanceMode });
-    }
-    if (!suppressed.right && (!isPanoramicActive || panoramic.edges.right)) {
-      drawReactiveBorderEdge(context, { x1: right, y1: top, x2: right, y2: bottom, startDistance: rightStart, perimeter, colorStyle: reactiveStyle, hueOffset, thickness, glowBlur, opacity, performanceMode });
-    }
-    if (!suppressed.bottom && (!isPanoramicActive || panoramic.edges.bottom)) {
-      drawReactiveBorderEdge(context, { x1: right, y1: bottom, x2: left, y2: bottom, startDistance: bottomStart, perimeter, colorStyle: reactiveStyle, hueOffset, thickness, glowBlur, opacity, performanceMode });
-    }
-    if (!suppressed.left && (!isPanoramicActive || panoramic.edges.left)) {
-      drawReactiveBorderEdge(context, { x1: left, y1: bottom, x2: left, y2: top, startDistance: leftStart, perimeter, colorStyle: reactiveStyle, hueOffset, thickness, glowBlur, opacity, performanceMode });
-    }
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
   }
 
   window.ParalineReactiveBorder = {

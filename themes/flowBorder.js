@@ -6,7 +6,6 @@
     resolveAnimatedColor,
     getCachedColor,
     buildEdgeGradient,
-    getCachedBorderGeometry,
     hexToHsl,
     applyOptimizedShadow,
     getPerformanceMultiplier
@@ -49,9 +48,21 @@
     return (!isPanoramicActive && settings.isMirrored) ? -base : base;
   }
 
+  function clampRange(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  // Gradient stop spacing (px). "custom" reads the Segment Length slider
+  // (customGap, 2-30) so it never shares a value with Border Width.
+  // 2.5 px per step keeps the slider default (7) at ~medium (17.5 px).
+  const FLOW_SEGMENT_PX_PER_GAP = 2.5;
+  const FLOW_SEGMENT_MIN_PX = 8;
+  const FLOW_SEGMENT_MAX_PX = 75;
+
   function getFlowSegmentLength(settings) {
-    if (settings.segmentLength === "custom" && typeof settings.customThickness === "number") {
-      return settings.customThickness * 10;
+    if (settings.segmentLength === "custom") {
+      const gap = Number.isFinite(settings.customGap) ? settings.customGap : 7;
+      return clampRange(gap * FLOW_SEGMENT_PX_PER_GAP, FLOW_SEGMENT_MIN_PX, FLOW_SEGMENT_MAX_PX);
     }
 
     if (settings.segmentLength === "short") {
@@ -65,14 +76,31 @@
     return 18;
   }
 
+  // Border Width slider (customThickness 1-20) to base stroke width in px:
+  // 1 -> 1.0 (hairline), 4 -> 2.8 (between medium and thick), 20 -> 12.4 (bold).
+  function getCustomFlowWidth(customThickness) {
+    const slider = clampRange(customThickness, 1, 20);
+    return 1 + (slider - 1) * 0.6;
+  }
+
   function getFlowBorderThickness(settings = {}) {
-    const custom = typeof settings.customThickness === "number" ? settings.customThickness : null;
-    if (settings.borderThickness === "custom" && custom !== null) {
-      return custom;
+    if (settings.borderThickness === "custom") {
+      return getCustomFlowWidth(Number.isFinite(settings.customThickness) ? settings.customThickness : 4);
     }
     if (settings.borderThickness === "thin") return 1.5;
     if (settings.borderThickness === "thick") return 3.5;
     return 2.2;
+  }
+
+  // 1.0 = medium. Custom slider value 30 (shown as 3.0 in settings) equals medium.
+  function getFlowGlowMultiplier(settings = {}) {
+    if (settings.glowStrength === "custom") {
+      const raw = Number.isFinite(settings.customGlowStrength)
+        ? settings.customGlowStrength
+        : (Number.isFinite(settings.customGlow) ? settings.customGlow : 30);
+      return clampRange(raw / 30, 0.2, 3.4);
+    }
+    return getGlowMultiplier(settings.glowStrength);
   }
 
   function getFlowSpeedProfile(settings) {
@@ -199,17 +227,33 @@
     } = options;
 
     const colorStyle = getFlowBorderStyle(settings, colorModulation, dynamicHue);
-    const glowMultiplier = getGlowMultiplier(settings.glowStrength);
+    const glowMultiplier = getFlowGlowMultiplier(settings);
     const thickness = getFlowBorderThickness(settings) + smoothedLevel * (0.95 + glowMultiplier * 0.18);
-    const edgeOffset = Math.max(1, thickness * 0.5) + 1;
-
-    // Use cached border geometry — only recomputed when dimensions or offset change
-    const geo = getCachedBorderGeometry(width, height, edgeOffset);
-    const { left, top, right, bottom, horizontal, vertical } = geo;
 
     const panoramic = settings.panoramic;
     const isPanoramicActive = Boolean(panoramic && panoramic.perimeter && panoramic.edges);
-    const perimeter = isPanoramicActive ? panoramic.perimeter : geo.perimeter;
+    const suppressed = settings.suppressedEdges || {};
+
+    const activeTop = !suppressed.top && (!isPanoramicActive || Boolean(panoramic.edges.top));
+    const activeRight = !suppressed.right && (!isPanoramicActive || Boolean(panoramic.edges.right));
+    const activeBottom = !suppressed.bottom && (!isPanoramicActive || Boolean(panoramic.edges.bottom));
+    const activeLeft = !suppressed.left && (!isPanoramicActive || Boolean(panoramic.edges.left));
+
+    // Inset only the edges that are drawn so the full stroke stays on-screen, even
+    // at the widest custom width. Edges facing a neighboring display run flush to
+    // the canvas so borders meet across the seam. The +1.5 margin also covers the
+    // per-edge trail boost (at most ~0.7 px each side) added in drawFlowBorderEdge.
+    const edgeOffset = Math.max(1, thickness * 0.5) + 1.5;
+    const left = activeLeft ? edgeOffset : 0;
+    const top = activeTop ? edgeOffset : 0;
+    const right = Math.max(left + 1, activeRight ? width - edgeOffset : width);
+    const bottom = Math.max(top + 1, activeBottom ? height - edgeOffset : height);
+
+    // Distances are measured in canvas coordinates from each edge's canvas corner,
+    // matching the panoramic startDistance convention in multiMonitorHelper.js.
+    // The single-display perimeter no longer depends on the audio-driven inset, so
+    // travelDistance does not jump when the border width pulses.
+    const perimeter = isPanoramicActive ? panoramic.perimeter : 2 * (width + height);
 
     const direction = getFlowDirectionValue(settings);
     const travelDistance = (((flowTravelDistance * direction) % perimeter) + perimeter) % perimeter;
@@ -220,24 +264,23 @@
     context.lineCap = "round";
     context.lineJoin = "round";
 
-    const suppressed = settings.suppressedEdges || {};
+    const edgesInfo = isPanoramicActive ? panoramic.edges : null;
+    const topStart = edgesInfo && edgesInfo.top ? edgesInfo.top.startDistance : 0;
+    const rightStart = edgesInfo && edgesInfo.right ? edgesInfo.right.startDistance : width;
+    const bottomStart = edgesInfo && edgesInfo.bottom ? edgesInfo.bottom.startDistance : width + height;
+    const leftStart = edgesInfo && edgesInfo.left ? edgesInfo.left.startDistance : width * 2 + height;
 
-    const topStart = isPanoramicActive && panoramic.edges.top ? panoramic.edges.top.startDistance : 0;
-    const rightStart = isPanoramicActive && panoramic.edges.right ? panoramic.edges.right.startDistance : horizontal;
-    const bottomStart = isPanoramicActive && panoramic.edges.bottom ? panoramic.edges.bottom.startDistance : horizontal + vertical;
-    const leftStart = isPanoramicActive && panoramic.edges.left ? panoramic.edges.left.startDistance : horizontal * 2 + vertical;
-
-    if (!suppressed.top && (!isPanoramicActive || panoramic.edges.top)) {
-      drawFlowBorderEdge(context, { x1: left, y1: top, x2: right, y2: top, startDistance: topStart, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+    if (activeTop) {
+      drawFlowBorderEdge(context, { x1: left, y1: top, x2: right, y2: top, startDistance: topStart + left, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
     }
-    if (!suppressed.right && (!isPanoramicActive || panoramic.edges.right)) {
-      drawFlowBorderEdge(context, { x1: right, y1: top, x2: right, y2: bottom, startDistance: rightStart, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+    if (activeRight) {
+      drawFlowBorderEdge(context, { x1: right, y1: top, x2: right, y2: bottom, startDistance: rightStart + top, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
     }
-    if (!suppressed.bottom && (!isPanoramicActive || panoramic.edges.bottom)) {
-      drawFlowBorderEdge(context, { x1: right, y1: bottom, x2: left, y2: bottom, startDistance: bottomStart, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+    if (activeBottom) {
+      drawFlowBorderEdge(context, { x1: right, y1: bottom, x2: left, y2: bottom, startDistance: bottomStart + (width - right), perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
     }
-    if (!suppressed.left && (!isPanoramicActive || panoramic.edges.left)) {
-      drawFlowBorderEdge(context, { x1: left, y1: bottom, x2: left, y2: top, startDistance: leftStart, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+    if (activeLeft) {
+      drawFlowBorderEdge(context, { x1: left, y1: bottom, x2: left, y2: top, startDistance: leftStart + (height - bottom), perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
     }
   }
 
@@ -245,6 +288,8 @@
     getFlowAudioMultiplier,
     getFlowDirectionValue,
     getFlowSpeedProfile,
+    getFlowBorderThickness,
+    getFlowSegmentLength,
     drawFlowBorder
   };
 })();
