@@ -231,6 +231,70 @@
     return `hsla(${hsl[0].toFixed(1)}, ${hsl[1].toFixed(1)}%, ${hsl[2].toFixed(1)}%, ${alpha})`;
   }
 
+  // ----- Horizon haze gradient cache -----
+  // Rebuilt only when the height, the 0.1-precision HSL color, or the haze
+  // strength changes. Strength is quantized to 0.005: the largest stop alpha is
+  // 0.09 x strength, so this moves alpha by at most ~2e-4 (< 0.06 of one
+  // 8-bit step).
+  const HORIZON_STRENGTH_STEP = 0.005;
+  let horizonGradient = null;
+  let horizonGradientKey = "";
+
+  function getHorizonGradient(ctx, height, horizonHeight, hsl, strength) {
+    const quantizedStrength = Math.round(strength / HORIZON_STRENGTH_STEP) * HORIZON_STRENGTH_STEP;
+    const key = `${height}:${hsl[0].toFixed(1)}:${hsl[1].toFixed(1)}:${hsl[2].toFixed(1)}:${quantizedStrength}`;
+    if (horizonGradient && key === horizonGradientKey) {
+      return horizonGradient;
+    }
+    const gradient = ctx.createLinearGradient(0, height - horizonHeight, 0, height);
+    gradient.addColorStop(0, hsla(hsl, 0));
+    gradient.addColorStop(0.35, hsla(hsl, 0.02 * quantizedStrength));
+    gradient.addColorStop(0.7, hsla(hsl, 0.06 * quantizedStrength));
+    gradient.addColorStop(1, hsla(hsl, 0.09 * quantizedStrength));
+    horizonGradient = gradient;
+    horizonGradientKey = key;
+    return gradient;
+  }
+
+  // Sets a shadow through applyOptimizedShadow, but only builds the color string
+  // when the resulting blur is non-zero (performance mode always skips it).
+  function setLayerShadow(ctx, hsl, alpha, blur, performanceMode) {
+    const shared = window.ParalineShared;
+    if (shared && typeof shared.getOptimizedBlur === "function" && shared.getOptimizedBlur(blur, performanceMode) === 0) {
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = "transparent";
+      return;
+    }
+    if (shared && typeof shared.applyOptimizedShadow === "function") {
+      shared.applyOptimizedShadow(ctx, hsla(hsl, alpha), blur, performanceMode);
+    } else {
+      ctx.shadowBlur = blur;
+      ctx.shadowColor = hsla(hsl, alpha);
+    }
+  }
+
+  // ----- Reusable geometry buffers (avoid per-frame object allocation) -----
+  let crestX = new Float64Array(512);
+  let crestRise = new Float64Array(512);
+  let filamentX = new Float64Array(2048);
+  let filamentY = new Float64Array(2048);
+
+  function ensureCrestCapacity(count) {
+    if (crestX.length < count) {
+      const size = Math.ceil(count * 1.5);
+      crestX = new Float64Array(size);
+      crestRise = new Float64Array(size);
+    }
+  }
+
+  function ensureFilamentCapacity(count) {
+    if (filamentX.length < count) {
+      const size = Math.ceil(count * 1.5);
+      filamentX = new Float64Array(size);
+      filamentY = new Float64Array(size);
+    }
+  }
+
   // ----- Core drawing -----
 
   function drawAuroraDrift(options) {
@@ -500,14 +564,9 @@
 
     // ----- 1. Horizon Atmospheric Haze -----
     const horizonHeight = height * 0.38;
-    const horizonGrad = ctx.createLinearGradient(0, height - horizonHeight, 0, height);
     const ambientColorPos = globalDriftPhase * 0.95;
     const ambientHSL = adjustHSL(resolveColor(ambientColorPos));
-
-    horizonGrad.addColorStop(0, hsla(ambientHSL, 0));
-    horizonGrad.addColorStop(0.35, hsla(ambientHSL, 0.02 * activeGlow * cfg.ambientOpacity));
-    horizonGrad.addColorStop(0.7, hsla(ambientHSL, 0.06 * activeGlow * cfg.ambientOpacity));
-    horizonGrad.addColorStop(1, hsla(ambientHSL, 0.09 * activeGlow * cfg.ambientOpacity));
+    const horizonGrad = getHorizonGradient(ctx, height, horizonHeight, ambientHSL, activeGlow * cfg.ambientOpacity);
 
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -575,7 +634,8 @@
     const layerParallaxShift = (actualLayerIndex - 2.5) * 40 * cfg.parallaxDepth * Math.sin(time * 0.08);
 
     // ----- Build the Ribbon Crest Coordinates -----
-    const points = [];
+    ensureCrestCapacity(Math.floor(ribbonWidth / step) + 2);
+    let segmentCount = 0;
     for (let x = 0; x <= ribbonWidth; x += step) {
       const nx = x / ribbonWidth;
 
@@ -603,13 +663,11 @@
       // Border Feathering Clipping Fade
       const edgeFade = Math.pow(Math.sin(nx * Math.PI), 0.75 * (2.0 - cfg.edgeFeathering));
 
-      points.push({
-        x: x + xOffset + layerParallaxShift,
-        rise: Math.max(2, riseHeight * edgeFade)
-      });
+      crestX[segmentCount] = x + xOffset + layerParallaxShift;
+      crestRise[segmentCount] = Math.max(2, riseHeight * edgeFade);
+      segmentCount += 1;
     }
 
-    const segmentCount = points.length;
     if (segmentCount < 2) return;
 
     // Get color profile for this specific layer
@@ -618,7 +676,7 @@
 
     let maxRise = 0;
     for (let i = 0; i < segmentCount; i++) {
-      if (points[i].rise > maxRise) maxRise = points[i].rise;
+      if (crestRise[i] > maxRise) maxRise = crestRise[i];
     }
     if (maxRise < 5) return;
 
@@ -645,43 +703,42 @@
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.beginPath();
-    ctx.moveTo(points[0].x, baseY);
+    ctx.moveTo(crestX[0], baseY);
 
     for (let i = 0; i < segmentCount; i++) {
-      ctx.lineTo(points[i].x, baseY - points[i].rise);
+      ctx.lineTo(crestX[i], baseY - crestRise[i]);
     }
 
-    ctx.lineTo(points[segmentCount - 1].x, baseY);
+    ctx.lineTo(crestX[segmentCount - 1], baseY);
     ctx.closePath();
 
     // Bass Surge Bloom Glow tuners
     const peakGlowFactor = 1.0 + bassLevelState * 0.5 * cfg.peakGlowRadius;
     const blurStrengthFactor = cfg.baseGlowRadius * cfg.bloomStrength * peakGlowFactor * Math.pow(cfg.glowFalloff, (2.5 - actualLayerIndex) * 0.2);
 
-    if (window.ParalineShared && typeof window.ParalineShared.applyOptimizedShadow === "function") {
-      window.ParalineShared.applyOptimizedShadow(ctx, hsla(baseHSL, opacityMultiplier * 0.25), layer.blur * activeGlow * cfg.blurMultiplier * blurStrengthFactor, cfg.performanceMode);
-    } else {
-      ctx.shadowBlur = layer.blur * activeGlow * cfg.blurMultiplier * blurStrengthFactor;
-      ctx.shadowColor = hsla(baseHSL, opacityMultiplier * 0.25);
-    }
+    setLayerShadow(ctx, baseHSL, opacityMultiplier * 0.25, layer.blur * activeGlow * cfg.blurMultiplier * blurStrengthFactor, cfg.performanceMode);
     
     ctx.fillStyle = curtainGrad;
     ctx.fill();
     ctx.restore();
 
     // ----- DRAW PASS 2: Additive Plasma Filaments -----
-    const numFilaments = 20 + actualLayerIndex * 8;
-    const filamentPoints = [];
+    // Performance mode keeps the same even spread across the ribbon with ~40% fewer strands.
+    const fullFilaments = 20 + actualLayerIndex * 8;
+    const numFilaments = cfg.performanceMode === "performance" ? Math.round(fullFilaments * 0.6) : fullFilaments;
 
     function getCrestHeight(x) {
       const idx = Math.floor((x - xOffset - layerParallaxShift) / step);
-      if (idx < 0) return points[0].rise;
-      if (idx >= points.length - 1) return points[points.length - 1].rise;
+      if (idx < 0) return crestRise[0];
+      if (idx >= segmentCount - 1) return crestRise[segmentCount - 1];
       const frac = ((x - xOffset - layerParallaxShift) / step) - idx;
-      return points[idx].rise * (1 - frac) + points[idx + 1].rise * frac;
+      return crestRise[idx] * (1 - frac) + crestRise[idx + 1] * frac;
     }
 
     const vertSegments = cfg.performanceMode === "performance" ? 6 : 12;
+    const pointsPerFilament = vertSegments + 1;
+    ensureFilamentCapacity(numFilaments * pointsPerFilament);
+    let filamentCount = 0;
 
     for (let fi = 0; fi < numFilaments; fi++) {
       const fn = fi / (numFilaments - 1 || 1);
@@ -690,7 +747,7 @@
 
       if (filamentRise < 5) continue;
 
-      const fPoints = [];
+      const filamentBase = filamentCount * pointsPerFilament;
 
       for (let si = 0; si <= vertSegments; si++) {
         const t = si / vertSegments;
@@ -727,13 +784,14 @@
 
         const x = xBase + sway + fold + shockwaveDisplacement + vibration;
 
-        fPoints.push({ x, y });
+        filamentX[filamentBase + si] = x;
+        filamentY[filamentBase + si] = y;
       }
 
-      filamentPoints.push(fPoints);
+      filamentCount += 1;
     }
 
-    if (filamentPoints.length > 0) {
+    if (filamentCount > 0) {
       const strokeGrad = ctx.createLinearGradient(0, baseY - maxRise, 0, baseY);
       const brightHSL = [baseHSL[0], baseHSL[1], Math.min(baseHSL[2] + 12, 85)];
       
@@ -751,19 +809,14 @@
       ctx.strokeStyle = strokeGrad;
       ctx.lineWidth = (1.1 + (1.0 - layer.widthScale) * 0.7 + (actualLayerIndex * 0.32)) * cfg.filamentWidthScale * cfg.edgeSoftness;
       
-      if (window.ParalineShared && typeof window.ParalineShared.applyOptimizedShadow === "function") {
-        window.ParalineShared.applyOptimizedShadow(ctx, hsla(brightHSL, filOpacity * 0.25), layer.blur * 0.42 * activeGlow * cfg.blurMultiplier * blurStrengthFactor, cfg.performanceMode);
-      } else {
-        ctx.shadowBlur = layer.blur * 0.42 * activeGlow * cfg.blurMultiplier * blurStrengthFactor;
-        ctx.shadowColor = hsla(brightHSL, filOpacity * 0.25);
-      }
+      setLayerShadow(ctx, brightHSL, filOpacity * 0.25, layer.blur * 0.42 * activeGlow * cfg.blurMultiplier * blurStrengthFactor, cfg.performanceMode);
 
       ctx.beginPath();
-      for (let fi = 0; fi < filamentPoints.length; fi++) {
-        const fPoints = filamentPoints[fi];
-        ctx.moveTo(fPoints[0].x, fPoints[0].y);
-        for (let i = 1; i < fPoints.length; i++) {
-          ctx.lineTo(fPoints[i].x, fPoints[i].y);
+      for (let fi = 0; fi < filamentCount; fi++) {
+        const base = fi * pointsPerFilament;
+        ctx.moveTo(filamentX[base], filamentY[base]);
+        for (let i = 1; i < pointsPerFilament; i++) {
+          ctx.lineTo(filamentX[base + i], filamentY[base + i]);
         }
       }
       ctx.stroke();
@@ -775,14 +828,16 @@
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       ctx.beginPath();
-      ctx.moveTo(points[0].x, baseY - points[0].rise);
+      ctx.moveTo(crestX[0], baseY - crestRise[0]);
 
       for (let i = 1; i < segmentCount - 1; i++) {
-        const curr = points[i];
-        const next = points[i + 1];
-        const cpx = (curr.x + next.x) / 2;
-        const cpy = (baseY - curr.rise + baseY - next.rise) / 2;
-        ctx.quadraticCurveTo(curr.x, baseY - curr.rise, cpx, cpy);
+        const currX = crestX[i];
+        const currRise = crestRise[i];
+        const nextX = crestX[i + 1];
+        const nextRise = crestRise[i + 1];
+        const cpx = (currX + nextX) / 2;
+        const cpy = (baseY - currRise + baseY - nextRise) / 2;
+        ctx.quadraticCurveTo(currX, baseY - currRise, cpx, cpy);
       }
 
       const crestHSL = [baseHSL[0], baseHSL[1], Math.min(baseHSL[2] + 16, 92)];
@@ -794,12 +849,7 @@
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      if (window.ParalineShared && typeof window.ParalineShared.applyOptimizedShadow === "function") {
-        window.ParalineShared.applyOptimizedShadow(ctx, hsla(baseHSL, crestOpacity * 0.35), layer.blur * 0.55 * activeGlow * cfg.blurMultiplier * blurStrengthFactor, cfg.performanceMode);
-      } else {
-        ctx.shadowBlur = layer.blur * 0.55 * activeGlow * cfg.blurMultiplier * blurStrengthFactor;
-        ctx.shadowColor = hsla(baseHSL, crestOpacity * 0.35);
-      }
+      setLayerShadow(ctx, baseHSL, crestOpacity * 0.35, layer.blur * 0.55 * activeGlow * cfg.blurMultiplier * blurStrengthFactor, cfg.performanceMode);
       
       ctx.stroke();
       ctx.restore();
