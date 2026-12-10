@@ -108,6 +108,13 @@ const PARTICLE_FRAME_INTERVAL = 1000 / PARTICLE_TARGET_FPS;
 const RIPPLE_FLOW_TARGET_FPS = 48;
 const RIPPLE_FLOW_FRAME_INTERVAL = 1000 / RIPPLE_FLOW_TARGET_FPS;
 const MAX_DEVICE_SCALE = 1.25;
+const BALANCED_DEVICE_SCALE = 1.1;
+// Frames slower than this are paced with a timer so Chromium does not wake at
+// the display refresh rate just to skip frames.
+const PACED_FRAME_THRESHOLD = 18;
+const PACED_FRAME_MARGIN = 2;
+// While paused and the last frame is already on screen, poll at this rate.
+const PAUSED_IDLE_INTERVAL = 250;
 
 let width = 0;
 let height = 0;
@@ -126,6 +133,8 @@ let lastPayloadValue = 0.24;
 let debugPanel;
 let lastDebugPaintAt = 0;
 let lastFrameAt = 0;
+let lastActiveFrameInterval = 0;
+let pausedFrameSettled = false;
 let edgeGradient;
 let flowTravelDistance = 0;
 let dynamicHue = 200;
@@ -156,6 +165,7 @@ let visualizerState = {
     direction: "clockwise",
     speedMode: "balanced",
     segmentLength: "medium",
+    borderThickness: "medium",
     glowStrength: "medium",
     colorStyle: "rainbow"
   },
@@ -484,17 +494,42 @@ function stepAdaptivePalette() {
   return paletteChanged;
 }
 
+// Resolved theme settings and the adaptive hex palette only change when
+// applySettings() runs or the adaptive palette steps, so they are cached until
+// one of those happens instead of being rebuilt on every call.
+const resolvedSettingsCache = new Map();
+let adaptivePaletteHexCache = null;
+
+function invalidateResolvedSettings() {
+  resolvedSettingsCache.clear();
+  adaptivePaletteHexCache = null;
+}
+
 function getAdaptivePaletteHex() {
+  if (adaptivePaletteHexCache) {
+    return adaptivePaletteHexCache;
+  }
+
   syncAdaptivePaletteTarget();
 
   if (!adaptivePaletteState.current.length) {
     adaptivePaletteState.current = clonePalette(adaptivePaletteState.target);
   }
 
-  return adaptivePaletteState.current.map(rgbToHex);
+  adaptivePaletteHexCache = adaptivePaletteState.current.map(rgbToHex);
+  return adaptivePaletteHexCache;
 }
 
 function getResolvedThemeSettings(themeId, rawSettings) {
+  let resolved = resolvedSettingsCache.get(themeId);
+  if (!resolved) {
+    resolved = buildResolvedThemeSettings(themeId, rawSettings);
+    resolvedSettingsCache.set(themeId, resolved);
+  }
+  return resolved;
+}
+
+function buildResolvedThemeSettings(themeId, rawSettings) {
   const displayCtx = visualizerState.displayContext || {};
   let settings = {
     ...rawSettings,
@@ -773,8 +808,18 @@ async function refreshBridgeStatus() {
   }
 }
 
+function getDeviceScaleForMode(performanceMode) {
+  if (performanceMode === "performance") {
+    return 1.0;
+  }
+  const limit = performanceMode === "quality" ? MAX_DEVICE_SCALE : BALANCED_DEVICE_SCALE;
+  return Math.min(window.devicePixelRatio || 1, limit);
+}
+
 function resizeCanvas() {
-  deviceScale = Math.min(window.devicePixelRatio || 1, MAX_DEVICE_SCALE);
+  deviceScale = getDeviceScaleForMode(visualizerState.performanceMode);
+  pausedFrameSettled = false;
+  wakePacedFrame();
   width = window.innerWidth;
   height = window.innerHeight;
 
@@ -859,13 +904,13 @@ function updateColorModulation(now, deltaMs) {
 }
 
 function getThemeFrameInterval(themeId) {
-  if (themeId === "flowBorder") {
+  if (themeId === "flowBorder" || themeId === "reactiveBorder" || themeId === "flatRipples" || themeId === "sideBraids" || themeId === "snowBubbleParticles") {
     return FLOW_FRAME_INTERVAL;
   }
-  if (themeId === "dotParticles" || themeId === "snowBubbleParticles" || themeId === "edgeCrystals" || themeId === "auroraDrift") {
+  if (themeId === "dotParticles" || themeId === "edgeCrystals" || themeId === "auroraDrift") {
     return PARTICLE_FRAME_INTERVAL;
   }
-  if (themeId === "rippleFlow" || themeId === "sideBraids") {
+  if (themeId === "rippleFlow") {
     return RIPPLE_FLOW_FRAME_INTERVAL;
   }
   return FRAME_INTERVAL;
@@ -1016,6 +1061,11 @@ function renderFrame(now) {
     return;
   }
 
+  // Paused and the frozen frame is already on screen: nothing to redraw.
+  if (visualizerState.paused && pausedFrameSettled) {
+    return;
+  }
+
   const isSplitThemeActive = Boolean(
     visualizerState.multiMonitor?.splitTheme &&
     visualizerState.displayContext?.assignedTheme
@@ -1045,6 +1095,8 @@ function renderFrame(now) {
     }
   }
 
+  lastActiveFrameInterval = activeFrameInterval;
+
   if (lastFrameAt && now - lastFrameAt < activeFrameInterval) {
     return;
   }
@@ -1065,7 +1117,12 @@ function renderFrame(now) {
   updateAudioLevel(now);
   updateColorModulation(now, deltaMs);
 
+  const isAdaptiveColorMode = visualizerState.colorMode === "adaptive" || visualizerState.colorMode === "wallpaper";
   const adaptivePaletteChanged = stepAdaptivePalette();
+  if (isAdaptiveColorMode) {
+    // The palette moved this frame; resolved colors must be rebuilt.
+    invalidateResolvedSettings();
+  }
 
   const isAmbientActive = activeMainTheme === "ambientWave" ||
     (isDualThemeActive && dual?.secondaryTheme === "ambientWave");
@@ -1096,9 +1153,15 @@ function renderFrame(now) {
   context.globalAlpha = 1;
   context.shadowBlur = 0;
   paintDebugPanel(now);
+
+  // A paused frame is final once the adaptive palette has stopped moving.
+  pausedFrameSettled = Boolean(visualizerState.paused) && !adaptivePaletteChanged;
 }
 
 function applySettings(nextSettings) {
+  const previousPerformanceMode = visualizerState.performanceMode;
+  const wasPaused = Boolean(visualizerState.paused);
+
   visualizerState = {
     ...visualizerState,
     ...nextSettings,
@@ -1183,10 +1246,93 @@ function applySettings(nextSettings) {
 
   // Trust settingsStore.js validation to avoid stripping 'custom' values
 
+  invalidateResolvedSettings();
+  pausedFrameSettled = false;
 
-  rebuildCachedPaint();
+  // Resuming: restart frame timing so the clock does not jump by the paused time.
+  if (wasPaused && !visualizerState.paused) {
+    lastFrameAt = 0;
+  }
+
+  if (visualizerState.performanceMode !== previousPerformanceMode) {
+    resizeCanvas();
+  } else {
+    rebuildCachedPaint();
+  }
   recalculateIncomingLevels();
   rendererLoop.setHidden(visualizerState.hidden);
+  wakePacedFrame();
+}
+
+// --- Frame pacing ---
+// createRendererLoop keeps at most one frame pending. When the target interval
+// is longer than ~18 ms (30/36/48 FPS), wait on a timer first and only then ask
+// for an animation frame, so the compositor is not woken at 60-144 Hz just to
+// skip frames. While paused with a settled frame, poll slowly.
+let pacingTimerId = null;
+let pacingRafId = null;
+let pacingCallback = null;
+let pacingHandle = 0;
+
+function getPacingDelay() {
+  if (visualizerState.paused && pausedFrameSettled) {
+    return PAUSED_IDLE_INTERVAL;
+  }
+  if (lastActiveFrameInterval <= PACED_FRAME_THRESHOLD || !lastFrameAt) {
+    return 0;
+  }
+  const elapsed = performance.now() - lastFrameAt;
+  return Math.max(0, lastActiveFrameInterval - elapsed - PACED_FRAME_MARGIN);
+}
+
+function runPacedCallback(now) {
+  pacingRafId = null;
+  const callback = pacingCallback;
+  pacingCallback = null;
+  if (callback) {
+    callback(now);
+  }
+}
+
+function requestPacedAnimationFrame() {
+  pacingRafId = window.requestAnimationFrame(runPacedCallback);
+}
+
+function pacedRequestFrame(callback) {
+  pacingHandle += 1;
+  pacingCallback = callback;
+  const delay = getPacingDelay();
+  if (delay > 0) {
+    pacingTimerId = setTimeout(() => {
+      pacingTimerId = null;
+      requestPacedAnimationFrame();
+    }, delay);
+  } else {
+    requestPacedAnimationFrame();
+  }
+  return pacingHandle;
+}
+
+function pacedCancelFrame() {
+  if (pacingTimerId !== null) {
+    clearTimeout(pacingTimerId);
+    pacingTimerId = null;
+  }
+  if (pacingRafId !== null) {
+    window.cancelAnimationFrame(pacingRafId);
+    pacingRafId = null;
+  }
+  pacingCallback = null;
+}
+
+// Skip a pending pacing/idle timer so a settings change or resize shows at once.
+function wakePacedFrame() {
+  if (pacingTimerId === null || !pacingCallback) {
+    return;
+  }
+  clearTimeout(pacingTimerId);
+  pacingTimerId = null;
+  requestPacedAnimationFrame();
 }
 
 const rendererLoop = createRendererLoop({
@@ -1194,8 +1340,11 @@ const rendererLoop = createRendererLoop({
   clearCanvas: () => context.clearRect(0, 0, width, height),
   resetTiming: () => {
     lastFrameAt = 0;
+    pausedFrameSettled = false;
   },
-  initialHidden: visualizerState.hidden
+  initialHidden: visualizerState.hidden,
+  requestFrame: pacedRequestFrame,
+  cancelFrame: pacedCancelFrame
 });
 
 resizeHandler = resizeCanvas;
@@ -1533,6 +1682,17 @@ const THEME_INFOS = {
           { value: "short", label: "Short" },
           { value: "medium", label: "Medium" },
           { value: "long", label: "Long" }
+        ]
+      },
+      {
+        key: "borderThickness",
+        label: "Border Width",
+        iconKey: "barThickness",
+        choices: [
+          { value: "thin", label: "Thin" },
+          { value: "medium", label: "Medium" },
+          { value: "thick", label: "Thick" },
+          { value: "custom", label: "Custom" }
         ]
       },
       {
@@ -2064,7 +2224,9 @@ function getContextMenuStructure() {
         
         let optionIcon = ICONS.settings;
         const lowerLabel = opt.label.toLowerCase();
-        if (lowerLabel.includes('color')) {
+        if (opt.iconKey && ICONS[opt.iconKey]) {
+          optionIcon = ICONS[opt.iconKey];
+        } else if (lowerLabel.includes('color')) {
           optionIcon = ICONS.colorStyle;
         } else if (lowerLabel.includes('thickness') || lowerLabel.includes('size')) {
           optionIcon = ICONS.barThickness;
