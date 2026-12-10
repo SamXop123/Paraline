@@ -56,6 +56,34 @@
     return `rgba(${r},${g},${b},${opacity.toFixed(3)})`;
   }
 
+  // ─── Bar gradient cache ─────────────────────────────────────────────────────
+  // Each bar is filled with a vertical gold → crimson gradient spanning its own
+  // height. A vertical gradient does not depend on x, and moving the bar opacity
+  // from the stop colors into globalAlpha gives the same fill and shadow alpha
+  // (both scale linearly), so gradients can be reused across bars and frames,
+  // keyed by bar height in 0.25 px steps.
+  const BAR_HEIGHT_STEP = 0.25;
+  const BAR_GRADIENT_TOP = `rgba(${CRIMSON_COLORS.glowGold.join(",")},1)`;
+  const BAR_GRADIENT_BOTTOM = `rgba(${CRIMSON_COLORS.deepCrimson.join(",")},0.4)`;
+  const barGradients = new Map();
+  let barGradientBaseY = null;
+
+  function getBarGradient(context, baseY, barH) {
+    if (barGradientBaseY !== baseY) {
+      barGradients.clear();
+      barGradientBaseY = baseY;
+    }
+    const key = Math.round(barH / BAR_HEIGHT_STEP);
+    let gradient = barGradients.get(key);
+    if (!gradient) {
+      gradient = context.createLinearGradient(0, baseY - key * BAR_HEIGHT_STEP, 0, baseY);
+      gradient.addColorStop(0, BAR_GRADIENT_TOP);
+      gradient.addColorStop(1, BAR_GRADIENT_BOTTOM);
+      barGradients.set(key, gradient);
+    }
+    return gradient;
+  }
+
   // ─── Bottom Waveform bars ───────────────────────────────────────────────────
   // A warm audio-reactive waveform strip along the bottom edge.
   // Center bars are tallest (musical emphasis), tapering to edges.
@@ -197,14 +225,9 @@
       const x = startX + i * step;
       const y = baseY - barH;
 
-      // Gradient per bar: bright top → deep bottom
-      const grad = context.createLinearGradient(x, y, x, baseY);
-      const [r1, g1, b1] = CRIMSON_COLORS.glowGold;
-      const [r2, g2, b2] = CRIMSON_COLORS.deepCrimson;
-      grad.addColorStop(0, `rgba(${r1},${g1},${b1},${opacity})`);
-      grad.addColorStop(1, `rgba(${r2},${g2},${b2},${(opacity * 0.4).toFixed(3)})`);
-
-      context.fillStyle = grad;
+      // Gradient per bar height: bright top → deep bottom, opacity via globalAlpha
+      context.fillStyle = getBarGradient(context, baseY, barH);
+      context.globalAlpha = opacity;
       applyOptimizedShadow(context, color, glowBlur * (0.5 + centerEnvelope * 0.5), performanceMode);
 
       const radius = Math.min(barThickness * 0.5, 3);
@@ -216,6 +239,8 @@
         context.fillRect(x, y, barThickness, barH);
       }
     }
+
+    context.globalAlpha = 1;
   }
 
   // ─── Side Ember bars ────────────────────────────────────────────────────────
@@ -272,13 +297,8 @@
       const x = i * step;
       const y = baseY - barH;
 
-      const grad = context.createLinearGradient(x, y, x, baseY);
-      const [r1, g1, b1] = CRIMSON_COLORS.glowGold;
-      const [r2, g2, b2] = CRIMSON_COLORS.deepCrimson;
-      grad.addColorStop(0, `rgba(${r1},${g1},${b1},${opacity})`);
-      grad.addColorStop(1, `rgba(${r2},${g2},${b2},${(opacity * 0.4).toFixed(3)})`);
-
-      context.fillStyle = grad;
+      context.fillStyle = getBarGradient(context, baseY, barH);
+      context.globalAlpha = opacity;
       applyOptimizedShadow(context, color, glowBlur, performanceMode);
 
       const radius = Math.min(barThickness, 2);
@@ -290,6 +310,8 @@
         context.fillRect(x, y, barWidth, barH);
       }
     }
+
+    context.globalAlpha = 1;
   }
 
 
@@ -372,44 +394,72 @@
   // Soft crimson/amber glow along all screen edges — atmospheric, ambient.
   // Always rendered regardless of barMode, gives Crimson Dusk its warmth.
 
+  // The four edge gradients only depend on the canvas size. Their audio-driven
+  // intensity is applied through globalAlpha (stop alpha scales linearly and the
+  // transparent stop's RGB is unchanged), so they are rebuilt only on resize.
+  let edgeGlowGradients = null;
+  let edgeGlowKey = "";
+
+  function getEdgeGlowGradients(context, width, height) {
+    const key = `${width}:${height}`;
+    if (edgeGlowGradients && edgeGlowKey === key) {
+      return edgeGlowGradients;
+    }
+
+    const bottom = context.createLinearGradient(0, height - 60, 0, height);
+    bottom.addColorStop(0, "rgba(0,0,0,0)");
+    bottom.addColorStop(1, "rgba(192,57,43,1)");
+
+    const left = context.createLinearGradient(0, 0, 55, 0);
+    left.addColorStop(0, "rgba(192,57,43,1)");
+    left.addColorStop(1, "rgba(0,0,0,0)");
+
+    const right = context.createLinearGradient(width - 55, 0, width, 0);
+    right.addColorStop(0, "rgba(0,0,0,0)");
+    right.addColorStop(1, "rgba(192,57,43,1)");
+
+    const top = context.createLinearGradient(0, 0, 0, 35);
+    top.addColorStop(0, "rgba(160,40,8,1)");
+    top.addColorStop(1, "rgba(0,0,0,0)");
+
+    edgeGlowGradients = { bottom, left, right, top };
+    edgeGlowKey = key;
+    return edgeGlowGradients;
+  }
+
   function drawCrimsonEdgeGlow(context, width, height, smoothedLevel, glowMultiplier, suppressed = {}) {
     const intensity = (0.06 + smoothedLevel * 0.08) * glowMultiplier;
+    const gradients = getEdgeGlowGradients(context, width, height);
 
     // Bottom
     if (!suppressed.bottom) {
-      const gradB = context.createLinearGradient(0, height - 60, 0, height);
-      gradB.addColorStop(0, `rgba(0,0,0,0)`);
-      gradB.addColorStop(1, `rgba(192,57,43,${intensity * 2.2})`);
-      context.fillStyle = gradB;
+      context.globalAlpha = Math.min(1, intensity * 2.2);
+      context.fillStyle = gradients.bottom;
       context.fillRect(0, height - 60, width, 60);
     }
 
     // Left
     if (!suppressed.left) {
-      const gradL = context.createLinearGradient(0, 0, 55, 0);
-      gradL.addColorStop(0, `rgba(192,57,43,${intensity * 1.6})`);
-      gradL.addColorStop(1, `rgba(0,0,0,0)`);
-      context.fillStyle = gradL;
+      context.globalAlpha = Math.min(1, intensity * 1.6);
+      context.fillStyle = gradients.left;
       context.fillRect(0, 0, 55, height);
     }
 
     // Right
     if (!suppressed.right) {
-      const gradR = context.createLinearGradient(width - 55, 0, width, 0);
-      gradR.addColorStop(0, `rgba(0,0,0,0)`);
-      gradR.addColorStop(1, `rgba(192,57,43,${intensity * 1.6})`);
-      context.fillStyle = gradR;
+      context.globalAlpha = Math.min(1, intensity * 1.6);
+      context.fillStyle = gradients.right;
       context.fillRect(width - 55, 0, 55, height);
     }
 
     // Top (subtle)
     if (!suppressed.top) {
-      const gradT = context.createLinearGradient(0, 0, 0, 35);
-      gradT.addColorStop(0, `rgba(160,40,8,${intensity * 0.9})`);
-      gradT.addColorStop(1, `rgba(0,0,0,0)`);
-      context.fillStyle = gradT;
+      context.globalAlpha = Math.min(1, intensity * 0.9);
+      context.fillStyle = gradients.top;
       context.fillRect(0, 0, width, 35);
     }
+
+    context.globalAlpha = 1;
   }
 
   // ─── Main draw entry ────────────────────────────────────────────────────────
@@ -419,18 +469,23 @@
   // Subtle noise texture over the visualizer area for a vintage film feel.
   // Only renders when settings.filmGrain === "on".
 
+  // Grain is a 256x256 noise tile repeated with a pattern instead of a
+  // full-screen ImageData rebuilt every few frames (~2M pixels at 1080p).
+  const GRAIN_TILE_SIZE = 256;
   let _grainCanvas = null;
   let _grainCtx = null;
+  let _grainImage = null;
+  let _grainPattern = null;
 
-  function buildGrainTexture(width, height) {
+  function buildGrainTexture(context) {
     if (!_grainCanvas) {
       _grainCanvas = document.createElement("canvas");
+      _grainCanvas.width = GRAIN_TILE_SIZE;
+      _grainCanvas.height = GRAIN_TILE_SIZE;
       _grainCtx = _grainCanvas.getContext("2d");
+      _grainImage = _grainCtx.createImageData(GRAIN_TILE_SIZE, GRAIN_TILE_SIZE);
     }
-    _grainCanvas.width = width;
-    _grainCanvas.height = height;
-    const imageData = _grainCtx.createImageData(width, height);
-    const data = imageData.data;
+    const data = _grainImage.data;
     for (let i = 0; i < data.length; i += 4) {
       const v = Math.floor(Math.random() * 255);
       data[i] = v;
@@ -438,25 +493,46 @@
       data[i + 2] = v;
       data[i + 3] = 14;
     }
-    _grainCtx.putImageData(imageData, 0, 0);
+    _grainCtx.putImageData(_grainImage, 0, 0);
+    // Patterns snapshot their source, so rebuild it after new noise.
+    _grainPattern = context.createPattern(_grainCanvas, "repeat");
   }
 
   function drawCrimsonFilmGrain(context, width, height, reducedMotion) {
-    if (!_grainCanvas || _grainCanvas.width !== width || _grainCanvas.height !== height) {
-      buildGrainTexture(width, height);
-    } else if (!reducedMotion && Math.random() < 0.3) {
-      buildGrainTexture(width, height);
+    if (typeof context.createPattern !== "function") {
+      return;
+    }
+    if (!_grainPattern || (!reducedMotion && Math.random() < 0.3)) {
+      buildGrainTexture(context);
+    }
+    if (!_grainPattern) {
+      return;
     }
     context.save();
     context.globalAlpha = 0.05;
     context.globalCompositeOperation = "overlay";
-    context.drawImage(_grainCanvas, 0, 0);
+    context.fillStyle = _grainPattern;
+    context.fillRect(0, 0, width, height);
     context.restore();
   }
 
+  // matchMedia is queried once and kept current with a change listener.
+  let _reducedMotion = false;
+  if (typeof window.matchMedia === "function") {
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    _reducedMotion = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+    const onReducedMotionChange = (event) => {
+      _reducedMotion = Boolean(event.matches);
+    };
+    if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === "function") {
+      reducedMotionQuery.addEventListener("change", onReducedMotionChange);
+    } else if (reducedMotionQuery && typeof reducedMotionQuery.addListener === "function") {
+      reducedMotionQuery.addListener(onReducedMotionChange);
+    }
+  }
+
   function prefersReducedMotion() {
-    return typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return _reducedMotion;
   }
 
   function drawCrimsonDusk(options) {
