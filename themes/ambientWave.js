@@ -143,7 +143,8 @@
         glowScale: topGlowScale,
         invert: true,
         xOffset,
-        isMirrored
+        isMirrored,
+        performanceMode
       });
       drawWave(context, {
         width,
@@ -158,7 +159,8 @@
         glowScale: topGlowScale,
         invert: true,
         xOffset,
-        isMirrored
+        isMirrored,
+        performanceMode
       });
     }
 
@@ -188,7 +190,8 @@
         opacity: 0.68 * bottomOpacityBoost,
         glowScale: bottomGlowScale,
         xOffset,
-        isMirrored
+        isMirrored,
+        performanceMode
       });
       drawWave(context, {
         width,
@@ -202,7 +205,8 @@
         opacity: 0.28 * bottomOpacityBoost,
         glowScale: bottomGlowScale,
         xOffset,
-        isMirrored
+        isMirrored,
+        performanceMode
       });
     }
   }

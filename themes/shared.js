@@ -47,7 +47,8 @@
       glowScale = 1,
       invert = false,
       xOffset = 0,
-      isMirrored = false
+      isMirrored = false,
+      performanceMode = "balanced"
     } = options;
 
     const step = 20;
@@ -73,8 +74,11 @@
     context.strokeStyle = color;
     context.lineWidth = lineWidth;
     context.globalAlpha = opacity * glowScale;
-    context.shadowBlur = opacity > 0.5 ? (12 + amplitude * 0.22) * glowScale : 0;
-    context.shadowColor = color;
+    if (opacity > 0.5) {
+      applyOptimizedShadow(context, color, (12 + amplitude * 0.22) * glowScale, performanceMode);
+    } else {
+      context.shadowBlur = 0;
+    }
     context.stroke();
   }
 
@@ -176,21 +180,29 @@
     return { h: h * 360, s: s * 100, l: l * 100 };
   }
 
+  // Largest native blur used in balanced mode. Skia blur cost grows with the
+  // kernel size, so very wide glows are capped there.
+  const BALANCED_MAX_SHADOW_BLUR = 14;
+
+  // The shadowBlur applyOptimizedShadow() would set for a requested radius.
+  function getOptimizedBlur(blurRadius, performanceMode = 'balanced') {
+    if (performanceMode === 'performance' || !(blurRadius > 0)) {
+      return 0;
+    }
+    if (performanceMode === 'quality') {
+      return blurRadius;
+    }
+    return Math.min(blurRadius * 0.5, BALANCED_MAX_SHADOW_BLUR);
+  }
+
   function applyOptimizedShadow(context, color, blurRadius, performanceMode = 'balanced') {
-    if (performanceMode === 'performance') {
-      // Disable shadows in performance mode
+    const blur = getOptimizedBlur(blurRadius, performanceMode);
+    if (blur === 0) {
       context.shadowBlur = 0;
       context.shadowColor = 'transparent';
       return;
     }
-
-    if (performanceMode === 'balanced') {
-      // Reduce shadow blur by 40% in balanced mode
-      blurRadius *= 0.6;
-    }
-
-    // Apply shadow directly for high quality mode
-    context.shadowBlur = blurRadius;
+    context.shadowBlur = blur;
     context.shadowColor = color;
   }
 
@@ -310,6 +322,7 @@
     hexToRgb,
     hexToHsl,
     applyOptimizedShadow,
+    getOptimizedBlur,
     getPerformanceMultiplier
   };
 })();
