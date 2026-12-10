@@ -40,6 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
             direction: { label: "Direction", options: ["clockwise", "anticlockwise"] },
             speedMode: { label: "Speed Mode", options: ["calm", "balanced", "energetic", "custom"] },
             segmentLength: { label: "Segment Length", options: ["short", "medium", "long", "custom"] },
+            borderThickness: { label: "Border Width", options: ["thin", "medium", "thick", "custom"] },
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
         },
         sideBars: {
@@ -176,21 +177,24 @@ document.addEventListener('DOMContentLoaded', () => {
         let showThick = false, showGap = false, showSens = false, showSpeed = false, showGlow = false;
         
         if (schema) {
-            if ('barThickness' in schema || 'borderThickness' in schema || 'segmentLength' in schema || 'particleSize' in schema || 'braidWidth' in schema || theme === 'synthwaveHorizon') {
+            if ('barThickness' in schema || 'borderThickness' in schema || 'particleSize' in schema || 'braidWidth' in schema || theme === 'synthwaveHorizon') {
                 showThick = true;
                 document.getElementById('label-customThickness').textContent = 
+                    theme === 'flowBorder' ? "Border Width" :
                     'barThickness' in schema ? "Bar Thickness" :
                     'borderThickness' in schema ? "Border Thickness" :
-                    'segmentLength' in schema ? "Segment Length" :
                     'braidWidth' in schema ? "Braid Thickness" :
                     theme === 'synthwaveHorizon' ? "Line Thickness" : "Particle Size";
             }
             
-            if ('barDensity' in schema || 'density' in schema || 'braidDensity' in schema) {
+            // Flow Border's custom segment length uses the gap slider (customGap) so it
+            // never shares a value with the Border Width slider (customThickness).
+            if ('barDensity' in schema || 'density' in schema || 'braidDensity' in schema || 'segmentLength' in schema) {
                 showGap = true;
                 document.getElementById('label-customGap').textContent = 
                     'barDensity' in schema ? "Bar Gap" :
-                    'braidDensity' in schema ? "Braid Density" : "Density Gap";
+                    'braidDensity' in schema ? "Braid Density" :
+                    'segmentLength' in schema ? "Segment Length" : "Density Gap";
             }
             
             if (theme !== 'synthwaveHorizon' && ('sensitivity' in schema || 'intensity' in schema || 'speed' in schema || 'speedMode' in schema || 'motionStyle' in schema || 'flutterStyle' in schema)) {
@@ -1613,8 +1617,8 @@ refreshThemeProfiles();
         const schema = THEMES_SCHEMA[activeTheme];
         
         const colorKeys = ['tone', 'colorStyle'];
-        const thickKeys = ['barThickness', 'borderThickness', 'segmentLength', 'particleSize', 'braidWidth'];
-        const gapKeys = ['barDensity', 'density', 'braidDensity'];
+        const thickKeys = ['barThickness', 'borderThickness', 'particleSize', 'braidWidth'];
+        const gapKeys = ['barDensity', 'density', 'braidDensity', 'segmentLength'];
         const sensKeys = ['sensitivity', 'intensity', 'speedMode', 'motionStyle', 'flutterStyle'];
         if (activeTheme !== 'synthwaveHorizon') {
             sensKeys.push('speed');
@@ -3099,6 +3103,17 @@ refreshThemeProfiles();
     let peakHoldTimer = 0;
     let bridgeStatus = { mode: 'helper', reason: 'Connecting to hardware...' };
     let isAppPaused = false;
+    // Meter loop state: it only runs while the window is visible and the meter
+    // still has something to animate; new audio levels restart it.
+    const METER_IDLE_LEVEL = 0.005;
+    let meterFrameId = null;
+    let lastMeterPct = -1;
+    let lastMeterPeakPct = -1;
+
+    function scheduleAudioMeter() {
+        if (meterFrameId !== null || document.hidden) return;
+        meterFrameId = requestAnimationFrame(audioMeterLoop);
+    }
 
     // DOM references for Sidebar Live Audio Dock
     const sidebarAudioDot = document.getElementById('sidebar-audio-dot');
@@ -3169,9 +3184,12 @@ refreshThemeProfiles();
             // Apply perceptual scaling so normal music levels are clearly visible on the meter
             targetAudioLevel = Math.max(0, Math.min(1, Math.pow(Math.max(0, rawVal), 0.72) * 1.25));
         }
+
+        scheduleAudioMeter();
     }
 
     function audioMeterLoop() {
+        meterFrameId = null;
         const now = Date.now();
         // If stream went silent or stopped sending for > 1000ms, pull target to 0
         if (now - lastLevelReceivedAt > 1000) {
@@ -3193,13 +3211,36 @@ refreshThemeProfiles();
         const pct = Math.min(100, Math.round(displayedAudioLevel * 100));
         const peakPct = Math.min(100, Math.round(peakAudioLevel * 100));
 
-        // Update Sidebar Mini Meter
-        if (sidebarAudioPct) sidebarAudioPct.textContent = `${pct}%`;
-        if (sidebarAudioBarFill) sidebarAudioBarFill.style.width = `${pct}%`;
-        if (sidebarAudioBarPeak) sidebarAudioBarPeak.style.left = `${peakPct}%`;
+        // Update Sidebar Mini Meter (only when the rounded values change)
+        if (pct !== lastMeterPct) {
+            lastMeterPct = pct;
+            if (sidebarAudioPct) sidebarAudioPct.textContent = `${pct}%`;
+            if (sidebarAudioBarFill) sidebarAudioBarFill.style.width = `${pct}%`;
+        }
+        if (peakPct !== lastMeterPeakPct) {
+            lastMeterPeakPct = peakPct;
+            if (sidebarAudioBarPeak) sidebarAudioBarPeak.style.left = `${peakPct}%`;
+        }
 
-        requestAnimationFrame(audioMeterLoop);
+        // Settled at silence: stop until a new level arrives.
+        const settled = displayedAudioLevel < METER_IDLE_LEVEL &&
+            peakAudioLevel < METER_IDLE_LEVEL &&
+            targetAudioLevel < METER_IDLE_LEVEL;
+        if (!settled) {
+            scheduleAudioMeter();
+        }
     }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            if (meterFrameId !== null) {
+                cancelAnimationFrame(meterFrameId);
+                meterFrameId = null;
+            }
+        } else {
+            scheduleAudioMeter();
+        }
+    });
 
     // Connect AudioBridge handlers
     if (window.audioBridge) {
@@ -3227,5 +3268,5 @@ refreshThemeProfiles();
     }
 
     // Start Realtime Meter Loop
-    requestAnimationFrame(audioMeterLoop);
+    scheduleAudioMeter();
 });

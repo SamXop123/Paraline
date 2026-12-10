@@ -92,14 +92,18 @@ body {
         var(--bg-deep);
 }
 
-/* Animated ambient glow orbs */
+/* Static ambient glow orbs.
+   These used to drift with infinite animations, which forced the 80px blur and
+   every backdrop-filter above it to repaint on every frame while Settings was
+   open. They now rest at their animation's base opacity, so the blur is
+   rasterized once. The keyframes are kept below for reference. */
 .ambient-glow {
     position: fixed;
     border-radius: 50%;
     pointer-events: none;
     z-index: 0;
     filter: blur(80px);
-    will-change: transform, opacity;
+    animation: none;
 }
 
 .ambient-glow--cyan {
@@ -108,7 +112,7 @@ body {
     background: radial-gradient(circle, rgba(0, 212, 255, 0.08), transparent 70%);
     top: -50px;
     left: -80px;
-    animation: ambientDrift1 18s ease-in-out infinite;
+    opacity: 0.6;
 }
 
 .ambient-glow--purple {
@@ -117,7 +121,7 @@ body {
     background: radial-gradient(circle, rgba(123, 94, 255, 0.07), transparent 70%);
     bottom: -60px;
     right: -60px;
-    animation: ambientDrift2 22s ease-in-out infinite;
+    opacity: 0.5;
 }
 
 .ambient-glow--center {
@@ -127,7 +131,7 @@ body {
     top: 50%;
     left: 55%;
     transform: translate(-50%, -50%);
-    animation: ambientPulse 12s ease-in-out infinite;
+    opacity: 0.3;
 }
 
 @keyframes ambientDrift1 {
@@ -159,8 +163,8 @@ body {
     flex-direction: column;
     position: relative;
     z-index: 10;
-    backdrop-filter: blur(20px) saturate(140%);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    /* No backdrop-filter: the sidebar is 92% opaque over an already 80px-blurred
+       glow, so a second 20px blur was invisible but cost a full re-blur pass. */
     flex-shrink: 0;
 }
 
@@ -448,8 +452,10 @@ header p {
     border-radius: var(--radius-md);
     padding: 24px;
     margin-bottom: 20px;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    /* Cards sit over a smooth, pre-blurred background; a smaller kernel looks the
+       same and is cheaper to recompute while scrolling. */
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     box-shadow: var(--shadow-card);
     transition: all var(--duration-normal) var(--ease-smooth);
     position: relative;
