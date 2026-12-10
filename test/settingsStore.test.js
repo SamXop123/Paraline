@@ -627,3 +627,131 @@ test("settingsStore - loadProfiles returns {} when file is missing or corrupted"
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("settingsStore - flowBorder borderThickness defaults, presets, and fallback", () => {
+  assert.strictEqual(DEFAULT_SETTINGS.flowBorder.borderThickness, "medium");
+  assert.strictEqual(createDefaultSettings().flowBorder.borderThickness, "medium");
+  assert.strictEqual(sanitizeSettings({}).flowBorder.borderThickness, "medium");
+
+  // Saved settings from older versions have no borderThickness at all.
+  const legacy = sanitizeSettings({
+    selectedTheme: "flowBorder",
+    flowBorder: { direction: "anticlockwise", speedMode: "calm", segmentLength: "long", glowStrength: "strong", colorStyle: "warm" }
+  });
+  assert.strictEqual(legacy.flowBorder.borderThickness, "medium");
+  assert.strictEqual(legacy.flowBorder.direction, "anticlockwise");
+  assert.strictEqual(legacy.flowBorder.speedMode, "calm");
+  assert.strictEqual(legacy.flowBorder.segmentLength, "long");
+  assert.strictEqual(legacy.flowBorder.glowStrength, "strong");
+  assert.strictEqual(legacy.flowBorder.colorStyle, "warm");
+
+  for (const preset of ["thin", "medium", "thick", "custom"]) {
+    assert.strictEqual(sanitizeSettings({ flowBorder: { borderThickness: preset } }).flowBorder.borderThickness, preset);
+  }
+
+  for (const invalid of ["huge", "", null, 12, { value: "thin" }]) {
+    assert.strictEqual(sanitizeSettings({ flowBorder: { borderThickness: invalid } }).flowBorder.borderThickness, "medium");
+  }
+});
+
+test("settingsStore - flowBorder customThickness, customGap, and customGlowStrength clamping", () => {
+  const flow = (input) => sanitizeSettings({ flowBorder: input }).flowBorder;
+
+  assert.strictEqual(flow({}).customThickness, 4);
+  assert.strictEqual(flow({ customThickness: 0 }).customThickness, 1);
+  assert.strictEqual(flow({ customThickness: -5 }).customThickness, 1);
+  assert.strictEqual(flow({ customThickness: 100 }).customThickness, 20);
+  assert.strictEqual(flow({ customThickness: "12" }).customThickness, 12);
+  assert.strictEqual(flow({ customThickness: "abc" }).customThickness, 4);
+  assert.strictEqual(flow({ customThickness: 20 }).customThickness, 20);
+
+  assert.strictEqual(flow({}).customGap, 7);
+  assert.strictEqual(flow({ customGap: 0 }).customGap, 2);
+  assert.strictEqual(flow({ customGap: 99 }).customGap, 30);
+
+  assert.strictEqual(flow({}).customGlowStrength, 30);
+  assert.strictEqual(flow({ glowStrength: "custom", customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(flow({ customGlow: "45" }).customGlowStrength, 45);
+  assert.strictEqual(flow({ customGlowStrength: "abc" }).customGlowStrength, 30);
+});
+
+test("settingsStore - flowBorder legacy custom segment length migrates off customThickness", () => {
+  const flow = (input) => sanitizeSettings({ flowBorder: input }).flowBorder;
+
+  // Old: segment length = customThickness * 10 px. New: customGap * 2.5 px.
+  const migrated = flow({ segmentLength: "custom", customThickness: 5 });
+  assert.strictEqual(migrated.customGap, 20);
+  assert.strictEqual(migrated.customThickness, 5);
+  assert.strictEqual(migrated.borderThickness, "medium");
+
+  // Out-of-range legacy values clamp to the gap range.
+  assert.strictEqual(flow({ segmentLength: "custom", customThickness: 20 }).customGap, 30);
+
+  // An explicit customGap always wins, and non-custom segment lengths are untouched.
+  assert.strictEqual(flow({ segmentLength: "custom", customThickness: 5, customGap: 9 }).customGap, 9);
+  assert.strictEqual(flow({ segmentLength: "medium", customThickness: 5 }).customGap, 7);
+
+  // Re-sanitizing is stable.
+  const once = flow({ segmentLength: "custom", customThickness: 3 });
+  assert.deepStrictEqual(flow(once), once);
+});
+
+test("settingsStore - snowBubbleParticles keeps and clamps custom sliders", () => {
+  const snow = (input) => sanitizeSettings({ snowBubbleParticles: input }).snowBubbleParticles;
+
+  const defaults = snow({});
+  assert.strictEqual(defaults.customThickness, 4);
+  assert.strictEqual(defaults.customGap, 7);
+  assert.strictEqual(defaults.customSensitivity, 30);
+  assert.strictEqual(defaults.customSpeed, 30);
+  assert.strictEqual(defaults.customGlowStrength, 30);
+  assert.ok(!("customColors" in defaults), "no customColors means the default winter palette");
+
+  const custom = snow({
+    density: "custom",
+    motionStyle: "custom",
+    glowStrength: "custom",
+    particleSize: "custom",
+    customThickness: 12,
+    customGap: 15,
+    customSensitivity: 55,
+    customSpeed: 70,
+    customGlowStrength: 80,
+    customColors: ["#112233", "#445566", "#778899"]
+  });
+  assert.strictEqual(custom.density, "custom");
+  assert.strictEqual(custom.motionStyle, "custom");
+  assert.strictEqual(custom.glowStrength, "custom");
+  assert.strictEqual(custom.particleSize, "custom");
+  assert.strictEqual(custom.customThickness, 12);
+  assert.strictEqual(custom.customGap, 15);
+  assert.strictEqual(custom.customSensitivity, 55);
+  assert.strictEqual(custom.customSpeed, 70);
+  assert.strictEqual(custom.customGlowStrength, 80);
+  assert.deepStrictEqual(custom.customColors, ["#112233", "#445566", "#778899"]);
+
+  const clamped = snow({ customThickness: 100, customGap: 0, customSensitivity: 500, customSpeed: -5, customGlowStrength: 250 });
+  assert.strictEqual(clamped.customThickness, 20);
+  assert.strictEqual(clamped.customGap, 2);
+  assert.strictEqual(clamped.customSensitivity, 100);
+  assert.strictEqual(clamped.customSpeed, 1);
+  assert.strictEqual(clamped.customGlowStrength, 100);
+
+  const parsed = snow({ customThickness: "0", customGap: "99", customSensitivity: "abc", customGlow: "45" });
+  assert.strictEqual(parsed.customThickness, 1);
+  assert.strictEqual(parsed.customGap, 30);
+  assert.strictEqual(parsed.customSensitivity, 30);
+  assert.strictEqual(parsed.customGlowStrength, 45);
+
+  for (const customColors of [["invalid-hex", null, 123], ["#112233", "#445566"], "#112233", ["#112233", "#445566", "#7788"]]) {
+    assert.ok(!("customColors" in snow({ customColors })), JSON.stringify(customColors));
+  }
+
+  // Invalid presets fall back.
+  const invalid = snow({ fallArea: "sideways", density: "huge", motionStyle: "wild", glowStrength: "max", particleSize: "xl" });
+  assert.strictEqual(invalid.fallArea, "middle");
+  assert.strictEqual(invalid.density, "medium");
+  assert.strictEqual(invalid.motionStyle, "balanced");
+  assert.strictEqual(invalid.glowStrength, "medium");
+  assert.strictEqual(invalid.particleSize, "medium");
+});

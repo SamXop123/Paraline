@@ -55,6 +55,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     direction: "clockwise",
     speedMode: "balanced",
     segmentLength: "medium",
+    borderThickness: "medium",
     glowStrength: "medium",
     colorStyle: "rainbow"
   }),
@@ -435,8 +436,23 @@ function sanitizeReactiveBorder(input = {}) {
     glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, DEFAULT_SETTINGS.reactiveBorder.glowStrength),
     customColors: sanitizeCustomColors(input.customColors, DEFAULT_SETTINGS.customColors),
     customThickness: sanitizeThickness(input.customThickness),
-    customSensitivity: sanitizeSensitivity(input.customSensitivity)
+    customSensitivity: sanitizeSensitivity(input.customSensitivity),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow)
   };
+}
+
+// Older versions drove custom Flow Border segment length from customThickness
+// (length = customThickness * 10 px). Segment length now reads customGap
+// (length = customGap * 2.5 px), so customThickness * 4 preserves the old length.
+function migrateLegacyFlowSegmentGap(input) {
+  const hasGap = input.customGap !== undefined && input.customGap !== null;
+  if (hasGap || input.segmentLength !== "custom") {
+    return input.customGap;
+  }
+  const legacyThickness = typeof input.customThickness === "number"
+    ? input.customThickness
+    : parseInt(input.customThickness, 10);
+  return Number.isFinite(legacyThickness) ? Math.round(legacyThickness * 4) : undefined;
 }
 
 function sanitizeFlowBorder(input = {}) {
@@ -444,12 +460,15 @@ function sanitizeFlowBorder(input = {}) {
     direction: pick(input.direction, VALID_FLOW_DIRECTIONS, DEFAULT_SETTINGS.flowBorder.direction),
     speedMode: pick(input.speedMode, VALID_FLOW_SPEEDS, DEFAULT_SETTINGS.flowBorder.speedMode),
     segmentLength: pick(input.segmentLength, VALID_FLOW_SEGMENTS, DEFAULT_SETTINGS.flowBorder.segmentLength),
+    borderThickness: pick(input.borderThickness, VALID_BORDER_THICKNESS, DEFAULT_SETTINGS.flowBorder.borderThickness),
     glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, DEFAULT_SETTINGS.flowBorder.glowStrength),
     colorStyle: pick(input.colorStyle, VALID_FLOW_COLOR_STYLES, DEFAULT_SETTINGS.flowBorder.colorStyle),
     customColors: sanitizeCustomColors(input.customColors, DEFAULT_SETTINGS.customColors),
     customThickness: sanitizeThickness(input.customThickness),
+    customGap: sanitizeGap(migrateLegacyFlowSegmentGap(input)),
     customSensitivity: sanitizeSensitivity(input.customSensitivity),
-    customSpeed: sanitizeSpeed(input.customSpeed)
+    customSpeed: sanitizeSpeed(input.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow)
   };
 }
 
@@ -525,7 +544,15 @@ function sanitizeSnowBubbleParticles(input = {}) {
     density: pick(input.density, VALID_LEVELS, DEFAULT_SETTINGS.snowBubbleParticles.density),
     motionStyle: pick(input.motionStyle, VALID_DOT_PARTICLES_MOTION_STYLES, DEFAULT_SETTINGS.snowBubbleParticles.motionStyle),
     glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, DEFAULT_SETTINGS.snowBubbleParticles.glowStrength),
-    particleSize: pick(input.particleSize, VALID_PARTICLE_SIZES, DEFAULT_SETTINGS.snowBubbleParticles.particleSize)
+    particleSize: pick(input.particleSize, VALID_PARTICLE_SIZES, DEFAULT_SETTINGS.snowBubbleParticles.particleSize),
+    // Snow has no colorStyle option: valid customColors replace the winter palette,
+    // and missing/invalid ones are omitted so the default cyan/rose palette applies.
+    ...(sanitizeCustomColors(input.customColors, null) ? { customColors: input.customColors } : {}),
+    customThickness: sanitizeThickness(input.customThickness),
+    customGap: sanitizeGap(input.customGap),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow)
   };
 }
 
@@ -555,7 +582,8 @@ function sanitizeSideBraids(input = {}) {
     customThickness: sanitizeThickness(input.customThickness, DEFAULT_SETTINGS.sideBraids.customThickness),
     customGap: sanitizeGap(input.customGap, DEFAULT_SETTINGS.sideBraids.customGap),
     customSensitivity: sanitizeSensitivity(input.customSensitivity, DEFAULT_SETTINGS.sideBraids.customSensitivity),
-    customSpeed: sanitizeSpeed(input.customSpeed, DEFAULT_SETTINGS.sideBraids.customSpeed)
+    customSpeed: sanitizeSpeed(input.customSpeed, DEFAULT_SETTINGS.sideBraids.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow)
   };
 }
 
