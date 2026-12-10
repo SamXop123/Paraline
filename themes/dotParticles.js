@@ -4,6 +4,7 @@
     getGlowMultiplier,
     hexToRgb,
     applyOptimizedShadow,
+    getOptimizedBlur,
     getPerformanceMultiplier
   } = window.ParalineShared;
 
@@ -263,6 +264,86 @@
     return PARTICLE_COLORS;
   }
 
+  // --- Glow sprite cache ---
+  // A dot's shadowBlur glow is pre-rendered once per (color, radius, blur) into a
+  // small offscreen canvas using the same native shadow, then stamped with
+  // drawImage. Native shadows have alpha = fill alpha x shadowColor alpha, so the
+  // sprite (both alphas 1) is drawn at globalAlpha = opacity^2, and the crisp
+  // core is filled on top exactly as before.
+  const GLOW_SPRITE_LIMIT = 600;
+  const GLOW_RADIUS_STEP = 0.25; // CSS px
+  const GLOW_BLUR_STEP = 1;      // device px (shadowBlur ignores the transform)
+  const glowSprites = new Map();
+
+  function getGlowSprite(rgb, radius, blur, scale) {
+    const radiusQ = Math.max(GLOW_RADIUS_STEP, Math.round(radius / GLOW_RADIUS_STEP) * GLOW_RADIUS_STEP);
+    const blurQ = Math.max(GLOW_BLUR_STEP, Math.round(blur / GLOW_BLUR_STEP) * GLOW_BLUR_STEP);
+    const key = `${rgb[0]},${rgb[1]},${rgb[2]}:${radiusQ}:${blurQ}:${scale}`;
+
+    let sprite = glowSprites.get(key);
+    if (sprite) {
+      glowSprites.delete(key);
+      glowSprites.set(key, sprite);
+      return sprite;
+    }
+
+    const deviceRadius = radiusQ * scale;
+    const extent = Math.ceil(deviceRadius + blurQ * 1.5 + 2);
+    const size = extent * 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const spriteContext = canvas.getContext("2d");
+    if (!spriteContext) {
+      return null;
+    }
+
+    // Draw the disc off-canvas and offset its shadow back in, leaving only the glow.
+    const offset = size * 2;
+    spriteContext.shadowColor = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+    spriteContext.shadowBlur = blurQ;
+    spriteContext.shadowOffsetX = offset;
+    spriteContext.fillStyle = "#000";
+    spriteContext.beginPath();
+    spriteContext.arc(extent - offset, extent, deviceRadius, 0, Math.PI * 2);
+    spriteContext.fill();
+
+    sprite = { canvas, half: extent / scale, size: size / scale };
+    glowSprites.set(key, sprite);
+    if (glowSprites.size > GLOW_SPRITE_LIMIT) {
+      glowSprites.delete(glowSprites.keys().next().value);
+    }
+    return sprite;
+  }
+
+  function canUseGlowSprites() {
+    return typeof document !== "undefined" && typeof document.createElement === "function";
+  }
+
+  function getContextScale(context) {
+    if (typeof context.getTransform !== "function") {
+      return 1;
+    }
+    const scale = context.getTransform().a;
+    return Number.isFinite(scale) && scale > 0 ? Math.round(scale * 100) / 100 : 1;
+  }
+
+  function drawSpriteDot(context, x, y, radius, color, opacity, blur, scale) {
+    const [r, g, b] = color;
+    const sprite = blur > 0 ? getGlowSprite(color, radius, blur, scale) : null;
+
+    if (sprite) {
+      context.globalAlpha = opacity * opacity;
+      context.drawImage(sprite.canvas, x - sprite.half, y - sprite.half, sprite.size, sprite.size);
+      context.globalAlpha = 1;
+    }
+
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = `rgba(${r}, ${g}, ${b}, ${opacity})`;
+    context.fill();
+  }
+
   function drawDot(context, x, y, radius, color, opacity, glowBlur, performanceMode = 'balanced') {
     const [r, g, b] = color;
     const fillColor = `rgba(${r}, ${g}, ${b}, ${opacity})`;
@@ -310,6 +391,10 @@
     context.globalAlpha = 1;
     context.shadowBlur = 0;
 
+    const useSprites = canUseGlowSprites();
+    const spriteBlur = useSprites ? getOptimizedBlur(glowBlur, performanceMode) : 0;
+    const spriteScale = useSprites ? getContextScale(context) : 1;
+
     const suppressed = settings.suppressedEdges || {};
     const mirrorFactor = settings.isMirrored ? -1 : 1;
 
@@ -338,7 +423,12 @@
       const x = point.x + point.normalX * jitter;
       const y = point.y + point.normalY * jitter;
 
-      drawDot(context, x, y, radius, particleColors[particle.colorIndex % particleColors.length], opacity, glowBlur, performanceMode);
+      const color = particleColors[particle.colorIndex % particleColors.length];
+      if (useSprites) {
+        drawSpriteDot(context, x, y, radius, color, opacity, spriteBlur, spriteScale);
+      } else {
+        drawDot(context, x, y, radius, color, opacity, glowBlur, performanceMode);
+      }
     }
 
     beatPulse *= Math.pow(0.14, delta);
