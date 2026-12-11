@@ -114,6 +114,22 @@ document.addEventListener('DOMContentLoaded', () => {
             horizonHeight: { label: "Horizon Height", options: ["low", "medium", "tall"] },
             sunPulse: { label: "Sun Pulse", options: ["on", "off"] },
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
+        },
+        patronusMist: {
+            colorStyle: { label: "Color Style", options: ["silver", "iceBlue", "moonlight", "twilight", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both", "sides"] },
+            density: { label: "Mist Density", options: ["low", "medium", "high", "custom"] },
+            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
+        },
+        bloodlines: {
+            colorStyle: { label: "Color Style", options: ["bloodline", "winterBlood", "wildfire", "obsidianGold", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "sides", "perimeter"] },
+            density: { label: "Channel Density", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
         }
     };
 
