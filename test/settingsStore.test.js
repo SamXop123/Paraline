@@ -755,3 +755,258 @@ test("settingsStore - snowBubbleParticles keeps and clamps custom sliders", () =
   assert.strictEqual(invalid.glowStrength, "medium");
   assert.strictEqual(invalid.particleSize, "medium");
 });
+
+test("settingsStore - edgeCrystals keeps and clamps customGlowStrength", () => {
+  const crystals = (input) => sanitizeSettings({ edgeCrystals: input }).edgeCrystals;
+
+  assert.strictEqual(crystals({}).customGlowStrength, 30);
+  assert.strictEqual(crystals({ glowStrength: "custom", customGlowStrength: 75 }).customGlowStrength, 75);
+  assert.strictEqual(crystals({ glowStrength: "custom", customGlowStrength: 75 }).glowStrength, "custom");
+  assert.strictEqual(crystals({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(crystals({ customGlowStrength: -4 }).customGlowStrength, 1);
+  assert.strictEqual(crystals({ customGlowStrength: "abc" }).customGlowStrength, 30);
+  assert.strictEqual(crystals({ customGlow: "45" }).customGlowStrength, 45);
+  assert.strictEqual(crystals({ customGlowStrength: 60, customGlow: 10 }).customGlowStrength, 60);
+
+  // Legacy edgeFlutter settings still migrate and get the default.
+  const legacy = sanitizeSettings({ selectedTheme: "edgeFlutter", edgeFlutter: { flutterStyle: "soft" } });
+  assert.strictEqual(legacy.edgeCrystals.flutterStyle, "soft");
+  assert.strictEqual(legacy.edgeCrystals.customGlowStrength, 30);
+});
+
+test("settingsStore - patronusMist defaults and theme registration", () => {
+  const expected = {
+    colorStyle: "silver",
+    edgeMode: "bottom",
+    density: "medium",
+    sensitivity: "medium",
+    motionStyle: "balanced",
+    glowStrength: "medium",
+    customColors: ["#f8fbff", "#bae6fd", "#60a5fa"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().patronusMist, expected);
+  assert.deepStrictEqual(createThemeDefaults().patronusMist, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).patronusMist, expected);
+
+  // Defaults are copies: mutating one settings object never leaks into the next.
+  const first = createDefaultSettings();
+  first.patronusMist.edgeMode = "sides";
+  first.patronusMist.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().patronusMist.edgeMode, "bottom");
+  assert.strictEqual(createDefaultSettings().patronusMist.customColors[0], "#f8fbff");
+  assert.strictEqual(DEFAULT_SETTINGS.patronusMist.customColors[0], "#f8fbff");
+
+  // Accepted as the main theme and as a dual-theme secondary layer.
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "patronusMist" }).selectedTheme, "patronusMist");
+  const dual = sanitizeSettings({
+    selectedTheme: "ambientWave",
+    dualTheme: { enabled: true, secondaryTheme: "patronusMist", opacity: 0.5 }
+  });
+  assert.strictEqual(dual.dualTheme.secondaryTheme, "patronusMist");
+});
+
+test("settingsStore - patronusMist validates enums and keeps every valid option", () => {
+  const mist = (input) => sanitizeSettings({ patronusMist: input }).patronusMist;
+
+  for (const colorStyle of ["silver", "iceBlue", "moonlight", "twilight", "custom"]) {
+    assert.strictEqual(mist({ colorStyle }).colorStyle, colorStyle);
+  }
+  for (const edgeMode of ["bottom", "top", "both", "sides"]) {
+    assert.strictEqual(mist({ edgeMode }).edgeMode, edgeMode);
+  }
+  for (const level of ["low", "medium", "high", "custom"]) {
+    assert.strictEqual(mist({ density: level }).density, level);
+    assert.strictEqual(mist({ sensitivity: level }).sensitivity, level);
+  }
+  for (const motionStyle of ["calm", "balanced", "energetic", "custom"]) {
+    assert.strictEqual(mist({ motionStyle }).motionStyle, motionStyle);
+  }
+  for (const glowStrength of ["soft", "medium", "strong", "custom"]) {
+    assert.strictEqual(mist({ glowStrength }).glowStrength, glowStrength);
+  }
+
+  const invalid = mist({
+    colorStyle: "stag",
+    edgeMode: "left",
+    density: "max",
+    sensitivity: 5,
+    motionStyle: "fast",
+    glowStrength: null
+  });
+  assert.strictEqual(invalid.colorStyle, "silver");
+  assert.strictEqual(invalid.edgeMode, "bottom");
+  assert.strictEqual(invalid.density, "medium");
+  assert.strictEqual(invalid.sensitivity, "medium");
+  assert.strictEqual(invalid.motionStyle, "balanced");
+  assert.strictEqual(invalid.glowStrength, "medium");
+  assert.deepStrictEqual(sanitizeSettings({ patronusMist: "broken" }).patronusMist, sanitizeSettings({}).patronusMist);
+});
+
+test("settingsStore - patronusMist clamps custom sliders and validates custom colors", () => {
+  const mist = (input) => sanitizeSettings({ patronusMist: input }).patronusMist;
+
+  // Density gap: 2-30.
+  assert.strictEqual(mist({ density: "custom", customGap: 12 }).customGap, 12);
+  assert.strictEqual(mist({ customGap: 1 }).customGap, 2);
+  assert.strictEqual(mist({ customGap: 99 }).customGap, 30);
+  assert.strictEqual(mist({ customGap: "15" }).customGap, 15);
+  assert.strictEqual(mist({ customGap: "abc" }).customGap, 7);
+
+  // Sensitivity: 1-100.
+  assert.strictEqual(mist({ sensitivity: "custom", customSensitivity: 64 }).customSensitivity, 64);
+  assert.strictEqual(mist({ customSensitivity: 0 }).customSensitivity, 1);
+  assert.strictEqual(mist({ customSensitivity: 500 }).customSensitivity, 100);
+  assert.strictEqual(mist({ customSensitivity: NaN }).customSensitivity, 30);
+
+  // Movement speed: 1-100.
+  assert.strictEqual(mist({ motionStyle: "custom", customSpeed: 75 }).customSpeed, 75);
+  assert.strictEqual(mist({ customSpeed: -10 }).customSpeed, 1);
+  assert.strictEqual(mist({ customSpeed: 1000 }).customSpeed, 100);
+  assert.strictEqual(mist({ customSpeed: "40" }).customSpeed, 40);
+  assert.strictEqual(mist({ customSpeed: null }).customSpeed, 30);
+
+  // Glow strength: 1-100, with the legacy customGlow key as a fallback.
+  assert.strictEqual(mist({ glowStrength: "custom", customGlowStrength: 80 }).customGlowStrength, 80);
+  assert.strictEqual(mist({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(mist({ customGlowStrength: -4 }).customGlowStrength, 1);
+  assert.strictEqual(mist({ customGlowStrength: "abc" }).customGlowStrength, 30);
+  assert.strictEqual(mist({ customGlow: "45" }).customGlowStrength, 45);
+  assert.strictEqual(mist({ customGlowStrength: 60, customGlow: 10 }).customGlowStrength, 60);
+
+  // Custom colors: exactly three valid hex colors, otherwise the defaults.
+  const defaults = ["#f8fbff", "#bae6fd", "#60a5fa"];
+  assert.deepStrictEqual(
+    mist({ colorStyle: "custom", customColors: ["#ffffff", "#a5f3fc", "#1e40af"] }).customColors,
+    ["#ffffff", "#a5f3fc", "#1e40af"]
+  );
+  assert.deepStrictEqual(mist({ customColors: ["#ffffff", "#a5f3fc"] }).customColors, defaults);
+  assert.deepStrictEqual(mist({ customColors: ["#ffffff", "expecto", "#1e40af"] }).customColors, defaults);
+  assert.deepStrictEqual(mist({ customColors: "#ffffff" }).customColors, defaults);
+});
+
+test("settingsStore - bloodlines defaults and theme registration", () => {
+  const expected = {
+    colorStyle: "bloodline",
+    edgeMode: "bottom",
+    density: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    customColors: ["#580c17", "#be123c", "#f59e0b"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().bloodlines, expected);
+  assert.deepStrictEqual(createThemeDefaults().bloodlines, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).bloodlines, expected);
+
+  // Defaults are copies: mutating one settings object never leaks into the next.
+  const first = createDefaultSettings();
+  first.bloodlines.edgeMode = "perimeter";
+  first.bloodlines.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().bloodlines.edgeMode, "bottom");
+  assert.strictEqual(createDefaultSettings().bloodlines.customColors[0], "#580c17");
+  assert.strictEqual(DEFAULT_SETTINGS.bloodlines.customColors[0], "#580c17");
+
+  // Accepted as the main theme, a dual-theme secondary layer, and a day/night theme.
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "bloodlines" }).selectedTheme, "bloodlines");
+  const dual = sanitizeSettings({
+    selectedTheme: "ambientWave",
+    dualTheme: { enabled: true, secondaryTheme: "bloodlines", opacity: 0.5 }
+  });
+  assert.strictEqual(dual.dualTheme.secondaryTheme, "bloodlines");
+  const dualSelf = sanitizeSettings({
+    selectedTheme: "bloodlines",
+    dualTheme: { enabled: true, secondaryTheme: "patronusMist", opacity: 0.4 }
+  });
+  assert.strictEqual(dualSelf.selectedTheme, "bloodlines");
+  assert.strictEqual(dualSelf.dualTheme.secondaryTheme, "patronusMist");
+  const automation = sanitizeSettings({ themeAutomation: { enabled: true, dayTheme: "bloodlines", nightTheme: "bloodlines" } }).themeAutomation;
+  assert.strictEqual(automation.dayTheme, "bloodlines");
+  assert.strictEqual(automation.nightTheme, "bloodlines");
+});
+
+test("settingsStore - bloodlines validates enums and keeps every valid option", () => {
+  const blood = (input) => sanitizeSettings({ bloodlines: input }).bloodlines;
+
+  for (const colorStyle of ["bloodline", "winterBlood", "wildfire", "obsidianGold", "custom"]) {
+    assert.strictEqual(blood({ colorStyle }).colorStyle, colorStyle);
+  }
+  for (const edgeMode of ["bottom", "sides", "perimeter"]) {
+    assert.strictEqual(blood({ edgeMode }).edgeMode, edgeMode);
+  }
+  for (const level of ["low", "medium", "high", "custom"]) {
+    assert.strictEqual(blood({ density: level }).density, level);
+    assert.strictEqual(blood({ sensitivity: level }).sensitivity, level);
+  }
+  for (const motionStyle of ["calm", "balanced", "energetic", "custom"]) {
+    assert.strictEqual(blood({ motionStyle }).motionStyle, motionStyle);
+  }
+  for (const glowStrength of ["soft", "medium", "strong", "custom"]) {
+    assert.strictEqual(blood({ glowStrength }).glowStrength, glowStrength);
+  }
+
+  const invalid = blood({
+    colorStyle: "lannister",
+    edgeMode: "top",
+    density: "max",
+    motionStyle: "fast",
+    sensitivity: 5,
+    glowStrength: null
+  });
+  assert.strictEqual(invalid.colorStyle, "bloodline");
+  assert.strictEqual(invalid.edgeMode, "bottom");
+  assert.strictEqual(invalid.density, "medium");
+  assert.strictEqual(invalid.motionStyle, "balanced");
+  assert.strictEqual(invalid.sensitivity, "medium");
+  assert.strictEqual(invalid.glowStrength, "medium");
+  assert.deepStrictEqual(sanitizeSettings({ bloodlines: "broken" }).bloodlines, sanitizeSettings({}).bloodlines);
+});
+
+test("settingsStore - bloodlines clamps custom sliders and validates custom colors", () => {
+  const blood = (input) => sanitizeSettings({ bloodlines: input }).bloodlines;
+
+  // Density gap: 2-30.
+  assert.strictEqual(blood({ density: "custom", customGap: 12 }).customGap, 12);
+  assert.strictEqual(blood({ customGap: 1 }).customGap, 2);
+  assert.strictEqual(blood({ customGap: 99 }).customGap, 30);
+  assert.strictEqual(blood({ customGap: "15" }).customGap, 15);
+  assert.strictEqual(blood({ customGap: "abc" }).customGap, 7);
+
+  // Sensitivity: 1-100.
+  assert.strictEqual(blood({ sensitivity: "custom", customSensitivity: 64 }).customSensitivity, 64);
+  assert.strictEqual(blood({ customSensitivity: 0 }).customSensitivity, 1);
+  assert.strictEqual(blood({ customSensitivity: 500 }).customSensitivity, 100);
+  assert.strictEqual(blood({ customSensitivity: NaN }).customSensitivity, 30);
+
+  // Movement speed: 1-100.
+  assert.strictEqual(blood({ motionStyle: "custom", customSpeed: 75 }).customSpeed, 75);
+  assert.strictEqual(blood({ customSpeed: -10 }).customSpeed, 1);
+  assert.strictEqual(blood({ customSpeed: 1000 }).customSpeed, 100);
+  assert.strictEqual(blood({ customSpeed: "40" }).customSpeed, 40);
+  assert.strictEqual(blood({ customSpeed: null }).customSpeed, 30);
+
+  // Glow strength: 1-100, with the legacy customGlow key as a fallback.
+  assert.strictEqual(blood({ glowStrength: "custom", customGlowStrength: 80 }).customGlowStrength, 80);
+  assert.strictEqual(blood({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(blood({ customGlowStrength: -4 }).customGlowStrength, 1);
+  assert.strictEqual(blood({ customGlowStrength: "abc" }).customGlowStrength, 30);
+  assert.strictEqual(blood({ customGlow: "45" }).customGlowStrength, 45);
+  assert.strictEqual(blood({ customGlowStrength: 60, customGlow: 10 }).customGlowStrength, 60);
+
+  // Custom colors: exactly three valid hex colors, otherwise the defaults.
+  const defaults = ["#580c17", "#be123c", "#f59e0b"];
+  assert.deepStrictEqual(
+    blood({ colorStyle: "custom", customColors: ["#1c1917", "#7f1d1d", "#fbbf24"] }).customColors,
+    ["#1c1917", "#7f1d1d", "#fbbf24"]
+  );
+  assert.deepStrictEqual(blood({ customColors: ["#1c1917", "#7f1d1d"] }).customColors, defaults);
+  assert.deepStrictEqual(blood({ customColors: ["#1c1917", "dracarys", "#fbbf24"] }).customColors, defaults);
+  assert.deepStrictEqual(blood({ customColors: "#1c1917" }).customColors, defaults);
+});
