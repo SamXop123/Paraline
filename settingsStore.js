@@ -210,11 +210,43 @@ const DEFAULT_SETTINGS = Object.freeze({
     customGlowStrength: 30,
     customSpeed: 30,
     customColors: Object.freeze(["#ff007f", "#00f2fe", "#ffe600"])
+  }),
+  patronusMist: Object.freeze({
+    colorStyle: "silver",
+    edgeMode: "bottom",
+    density: "medium",
+    sensitivity: "medium",
+    motionStyle: "balanced",
+    glowStrength: "medium",
+    customColors: Object.freeze(["#f8fbff", "#bae6fd", "#60a5fa"]),
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  }),
+  bloodlines: Object.freeze({
+    colorStyle: "bloodline",
+    edgeMode: "bottom",
+    density: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    customColors: Object.freeze(["#580c17", "#be123c", "#f59e0b"]),
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
   })
 });
 
-const VALID_MAIN_THEMES = new Set(["ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon"]);
-const VALID_SECONDARY_THEMES = new Set(["none", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon"]);
+const VALID_MAIN_THEMES = new Set(["ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
+const VALID_SECONDARY_THEMES = new Set(["none", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
+const VALID_PATRONUS_COLOR_STYLES = new Set(["silver", "iceBlue", "moonlight", "twilight", "custom"]);
+const VALID_PATRONUS_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
+const VALID_PATRONUS_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
+const VALID_BLOODLINES_COLOR_STYLES = new Set(["bloodline", "winterBlood", "wildfire", "obsidianGold", "custom"]);
+const VALID_BLOODLINES_EDGE_MODES = new Set(["bottom", "sides", "perimeter"]);
+const VALID_BLOODLINES_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
 const VALID_COLOR_MODES = new Set(["manual", "adaptive", "wallpaper"]);
 const VALID_PERFORMANCE_MODES = new Set(["performance", "balanced", "quality"]);
 const VALID_FPS_LIMITS = new Set(["default", "battery", "unlocked"]);
@@ -306,7 +338,9 @@ function createDefaultSettings() {
     edgeCrystals: { ...DEFAULT_SETTINGS.edgeCrystals },
     sideBraids: { ...DEFAULT_SETTINGS.sideBraids },
     auroraDrift: { ...DEFAULT_SETTINGS.auroraDrift },
-    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon }
+    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon },
+    patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
+    bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] }
   };
 }
 
@@ -324,7 +358,9 @@ function createThemeDefaults() {
     edgeCrystals: { ...DEFAULT_SETTINGS.edgeCrystals },
     sideBraids: { ...DEFAULT_SETTINGS.sideBraids },
     auroraDrift: { ...DEFAULT_SETTINGS.auroraDrift },
-    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon }
+    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon },
+    patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
+    bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] }
   };
 }
 
@@ -566,7 +602,8 @@ function sanitizeEdgeCrystals(input = {}) {
     customColors: sanitizeCustomColors(input.customColors, DEFAULT_SETTINGS.customColors),
     customGap: sanitizeGap(input.customGap),
     customSensitivity: sanitizeSensitivity(input.customSensitivity),
-    customSpeed: sanitizeSpeed(input.customSpeed)
+    customSpeed: sanitizeSpeed(input.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow)
   };
 }
 
@@ -665,6 +702,40 @@ function sanitizeSynthwaveHorizon(input = {}) {
     customThickness: sanitizeThickness(input.customThickness, DEFAULT_SETTINGS.synthwaveHorizon.customThickness),
     customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, DEFAULT_SETTINGS.synthwaveHorizon.customGlowStrength),
     customSpeed: sanitizeSpeed(input.customSpeed, DEFAULT_SETTINGS.synthwaveHorizon.customSpeed)
+  };
+}
+
+function sanitizePatronusMist(input = {}) {
+  const defaults = DEFAULT_SETTINGS.patronusMist;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_PATRONUS_COLOR_STYLES, defaults.colorStyle),
+    edgeMode: pick(input.edgeMode, VALID_PATRONUS_EDGE_MODES, defaults.edgeMode),
+    density: pick(input.density, VALID_LEVELS, defaults.density),
+    sensitivity: pick(input.sensitivity, VALID_LEVELS, defaults.sensitivity),
+    motionStyle: pick(input.motionStyle, VALID_PATRONUS_MOTION_STYLES, defaults.motionStyle),
+    glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, defaults.glowStrength),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customGap: sanitizeGap(input.customGap, defaults.customGap),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed, defaults.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, defaults.customGlowStrength)
+  };
+}
+
+function sanitizeBloodlines(input = {}) {
+  const defaults = DEFAULT_SETTINGS.bloodlines;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_BLOODLINES_COLOR_STYLES, defaults.colorStyle),
+    edgeMode: pick(input.edgeMode, VALID_BLOODLINES_EDGE_MODES, defaults.edgeMode),
+    density: pick(input.density, VALID_LEVELS, defaults.density),
+    motionStyle: pick(input.motionStyle, VALID_BLOODLINES_MOTION_STYLES, defaults.motionStyle),
+    sensitivity: pick(input.sensitivity, VALID_LEVELS, defaults.sensitivity),
+    glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, defaults.glowStrength),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customGap: sanitizeGap(input.customGap, defaults.customGap),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed, defaults.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, defaults.customGlowStrength)
   };
 }
 
@@ -875,7 +946,9 @@ function sanitizeSettings(input = {}) {
     edgeCrystals: sanitizeEdgeCrystals(source.edgeCrystals),
     sideBraids: sanitizeSideBraids(source.sideBraids),
     auroraDrift: sanitizeAuroraDrift(source.auroraDrift),
-    synthwaveHorizon: sanitizeSynthwaveHorizon(source.synthwaveHorizon)
+    synthwaveHorizon: sanitizeSynthwaveHorizon(source.synthwaveHorizon),
+    patronusMist: sanitizePatronusMist(source.patronusMist),
+    bloodlines: sanitizeBloodlines(source.bloodlines)
   };
 }
 
