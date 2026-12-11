@@ -3,6 +3,25 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
+const LEVEL_BAND_KEYS = ["bass", "mids", "highs"];
+
+// Returns { bass, mids, highs } clamped to [0, 1] when the helper sent all three
+// as finite numbers, otherwise undefined (older helpers send only "value").
+function parseLevelBands(message) {
+  if (!message || typeof message !== "object") {
+    return undefined;
+  }
+  const bands = {};
+  for (const key of LEVEL_BAND_KEYS) {
+    const raw = message[key];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) {
+      return undefined;
+    }
+    bands[key] = Math.max(0, Math.min(1, raw));
+  }
+  return bands;
+}
+
 function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = () => {}) {
   let helperProcess = null;
 
@@ -207,7 +226,8 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
           }
 
           if (message.type === "level" && typeof message.value === "number") {
-            sendLevel(message.value);
+            // value stays the first argument; bands are an optional second one.
+            sendLevel(message.value, parseLevelBands(message));
           } else if (message.type === "colors" && Array.isArray(message.value)) {
             sendColors(message.value);
           }
@@ -397,6 +417,7 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
 
 module.exports = {
   createAudioBridge,
+  parseLevelBands,
   /**
    * Exported for unit testing only.
    * Creates a self-contained stdout-chunk handler that can be driven without
