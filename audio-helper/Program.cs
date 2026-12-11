@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Drawing;
@@ -8,12 +9,38 @@ namespace Paraline.AudioBridge;
 
 internal static class Program
 {
+    // Target cadence for "level" messages (matches 60 FPS themes).
+    private const double FrameIntervalMs = 1000.0 / 60.0;
+
+    // Without this, Windows sleeps in ~15.6 ms ticks, so Thread.Sleep(16) would
+    // really wait ~31 ms. On Windows 10 2004+ this only affects this process.
+    [DllImport("winmm.dll")]
+    private static extern uint timeBeginPeriod(uint period);
+
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args.Contains("--self-test-bands"))
+        {
+            BandAnalyzer.RunSelfTest();
+            return;
+        }
+
         WasapiLoopbackCapture? capture = null;
         DateTime lastWallpaperCheck = DateTime.MinValue;
         bool wasWallpaperPollingEnabled = false;
+
+        try
+        {
+            timeBeginPeriod(1);
+        }
+        catch
+        {
+            // winmm unavailable: pacing still works, just with coarser sleeps.
+        }
+
+        var clock = Stopwatch.StartNew();
+        double nextFrameMs = 0;
 
         WallpaperPollingControl.StartReading();
 
@@ -31,13 +58,16 @@ internal static class Program
                     capture = new WasapiLoopbackCapture();
                 }
 
-                var value = capture.ReadLevel();
+                var level = capture.ReadLevel();
 
-                // Keep the stdout contract stable so Electron does not need to change.
+                // "type" and "value" keep their original meaning; band fields are additive.
                 var payload = JsonSerializer.Serialize(new
                 {
                     type = "level",
-                    value
+                    value = level.Value,
+                    bass = Math.Round(level.Bass, 5),
+                    mids = Math.Round(level.Mids, 5),
+                    highs = Math.Round(level.Highs, 5)
                 });
 
                 Console.WriteLine(payload);
@@ -64,7 +94,19 @@ internal static class Program
                 }
                 wasWallpaperPollingEnabled = wallpaperPollingEnabled;
 
-                Thread.Sleep(33);
+                // Pace against a fixed 60 Hz schedule so small sleep overshoots do
+                // not accumulate. If we fall far behind (e.g. a slow wallpaper
+                // scan), resync instead of bursting to catch up.
+                nextFrameMs += FrameIntervalMs;
+                var remainingMs = nextFrameMs - clock.Elapsed.TotalMilliseconds;
+                if (remainingMs >= 1)
+                {
+                    Thread.Sleep((int)remainingMs);
+                }
+                else if (remainingMs < -FrameIntervalMs * 4)
+                {
+                    nextFrameMs = clock.Elapsed.TotalMilliseconds;
+                }
             }
             catch (Exception ex)
             {
@@ -87,6 +129,7 @@ internal static class Program
 
                 // Wait 1 second before attempting to bind to the new default audio endpoint
                 Thread.Sleep(1000);
+                nextFrameMs = clock.Elapsed.TotalMilliseconds;
             }
         }
     }
@@ -162,6 +205,7 @@ internal sealed class WasapiLoopbackCapture : IDisposable
     private byte[] _sampleBuffer = Array.Empty<byte>();
     private bool _isStarted;
     private double _lastLevel;
+    private readonly BandAnalyzer _bands;
 
     public WasapiLoopbackCapture()
     {
@@ -189,6 +233,7 @@ internal sealed class WasapiLoopbackCapture : IDisposable
 
         (_sampleFormat, _bytesPerSample) = DetectSampleFormat(_mixFormatPointer, _mixFormat);
         _channelCount = _mixFormat.nChannels;
+        _bands = new BandAnalyzer((int)_mixFormat.nSamplesPerSec);
 
         Marshal.ThrowExceptionForHR(_audioClient.GetDevicePeriod(out var defaultPeriod, out var minimumPeriod));
         var bufferDuration = Math.Max(minimumPeriod, TimeSpan.FromMilliseconds(10).Ticks);
@@ -212,7 +257,7 @@ internal sealed class WasapiLoopbackCapture : IDisposable
         _isStarted = true;
     }
 
-    public double ReadLevel()
+    public AudioLevel ReadLevel()
     {
         double sumSquares = 0;
         var sampleCount = 0;
@@ -244,10 +289,11 @@ internal sealed class WasapiLoopbackCapture : IDisposable
                 if ((flags & AudioClientBufferFlags.Silent) != 0)
                 {
                     sampleCount += packetSampleCount;
+                    _bands.PushSilence((int)framesRead);
                     continue;
                 }
 
-                AccumulateSamples(dataPointer, packetSampleCount, ref sumSquares, ref sampleCount);
+                AccumulateSamples(dataPointer, (int)framesRead, ref sumSquares, ref sampleCount);
             }
             finally
             {
@@ -266,7 +312,10 @@ internal sealed class WasapiLoopbackCapture : IDisposable
             _lastLevel *= 0.92;
         }
 
-        return Math.Clamp(_lastLevel, 0, 1);
+        // Bands use the same rule: recompute when new samples arrived, otherwise
+        // decay by the same 0.92 factor.
+        var (bass, mids, highs) = _bands.Analyze();
+        return new AudioLevel(Math.Clamp(_lastLevel, 0, 1), bass, mids, highs);
     }
 
     public bool HasDefaultDeviceChanged()
@@ -309,19 +358,31 @@ internal sealed class WasapiLoopbackCapture : IDisposable
         }
     }
 
-    private void AccumulateSamples(IntPtr dataPointer, int sampleCount, ref double sumSquares, ref int totalSamples)
+    // RMS accumulation is unchanged (every channel sample counts). Each frame is
+    // also folded to mono (channel average) for the band analyzer.
+    private void AccumulateSamples(IntPtr dataPointer, int frameCount, ref double sumSquares, ref int totalSamples)
     {
+        var channels = Math.Max(1, _channelCount);
+        var sampleCount = checked(frameCount * channels);
         var byteCount = checked(sampleCount * _bytesPerSample);
         EnsureSampleBufferSize(byteCount);
         Marshal.Copy(dataPointer, _sampleBuffer, 0, byteCount);
 
-        for (var sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
+        var offset = 0;
+        for (var frameIndex = 0; frameIndex < frameCount; frameIndex++)
         {
-            var offset = sampleIndex * _bytesPerSample;
-            var sample = ReadNormalizedSample(_sampleBuffer, offset);
+            double mono = 0;
+            for (var channel = 0; channel < channels; channel++)
+            {
+                var sample = ReadNormalizedSample(_sampleBuffer, offset);
+                offset += _bytesPerSample;
 
-            sumSquares += sample * sample;
-            totalSamples++;
+                sumSquares += sample * sample;
+                totalSamples++;
+                mono += sample;
+            }
+
+            _bands.Push(mono / channels);
         }
     }
 
@@ -434,6 +495,221 @@ internal sealed class WasapiLoopbackCapture : IDisposable
         Marshal.ReleaseComObject(_audioClient);
         Marshal.ReleaseComObject(_device);
         Marshal.ReleaseComObject(_deviceEnumerator);
+    }
+}
+
+internal readonly record struct AudioLevel(double Value, double Bass, double Mids, double Highs);
+
+/// <summary>
+/// Mono ring buffer + Hann-windowed radix-2 FFT that reports band RMS levels on
+/// the same scale as the overall RMS "value" (a full-scale sine in a band reads
+/// ~0.707 before tilt gain). Bands follow the device's actual sample rate:
+/// bass 20-250 Hz, mids 250-2500 Hz, highs 2500-16000 Hz (capped below Nyquist).
+/// </summary>
+internal sealed class BandAnalyzer
+{
+    // 2048 samples = ~43 ms at 48 kHz with ~23 Hz bins, enough to resolve bass.
+    // At 60 Hz the window overlaps the previous one by ~60%.
+    public const int FftSize = 2048;
+
+    private const double BassLowHz = 20;
+    private const double BassHighHz = 250;
+    private const double MidsHighHz = 2500;
+    private const double HighsHighHz = 16000;
+
+    // Spectral tilt compensation: mastered music carries much less energy up
+    // high, so mids and highs are lifted to land near the overall level.
+    private const double BassGain = 1.0;
+    private const double MidsGain = 1.4;
+    private const double HighsGain = 2.8;
+
+    private const double SilentDecay = 0.92; // same as the RMS value's decay
+
+    private readonly int _sampleRate;
+    private readonly float[] _ring = new float[FftSize];
+    private int _writeIndex;
+    private int _pendingSamples;
+
+    private readonly double[] _window = new double[FftSize];
+    private readonly double _windowPower;
+    private readonly int[] _bitReverse = new int[FftSize];
+    private readonly double[] _cos = new double[FftSize / 2];
+    private readonly double[] _sin = new double[FftSize / 2];
+    private readonly double[] _re = new double[FftSize];
+    private readonly double[] _im = new double[FftSize];
+
+    private readonly int _bassStart;
+    private readonly int _bassEnd;
+    private readonly int _midsEnd;
+    private readonly int _highsEnd;
+
+    private double _bass;
+    private double _mids;
+    private double _highs;
+
+    public BandAnalyzer(int sampleRate)
+    {
+        _sampleRate = sampleRate > 0 ? sampleRate : 48000;
+
+        double power = 0;
+        for (var i = 0; i < FftSize; i++)
+        {
+            _window[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftSize - 1));
+            power += _window[i] * _window[i];
+        }
+        _windowPower = power;
+
+        var bits = (int)Math.Log2(FftSize);
+        for (var i = 0; i < FftSize; i++)
+        {
+            var reversed = 0;
+            for (var b = 0; b < bits; b++)
+            {
+                reversed |= ((i >> b) & 1) << (bits - 1 - b);
+            }
+            _bitReverse[i] = reversed;
+        }
+
+        for (var i = 0; i < FftSize / 2; i++)
+        {
+            _cos[i] = Math.Cos(-2 * Math.PI * i / FftSize);
+            _sin[i] = Math.Sin(-2 * Math.PI * i / FftSize);
+        }
+
+        // Bin k covers k * binHz; each band takes bins in [start, end).
+        var binHz = (double)_sampleRate / FftSize;
+        var maxBin = FftSize / 2;
+        _bassStart = Math.Max(1, (int)Math.Round(BassLowHz / binHz));
+        _bassEnd = Math.Clamp((int)Math.Round(BassHighHz / binHz), _bassStart + 1, maxBin);
+        _midsEnd = Math.Clamp((int)Math.Round(MidsHighHz / binHz), _bassEnd + 1, maxBin);
+        var highsTopHz = Math.Min(HighsHighHz, _sampleRate * 0.45);
+        _highsEnd = Math.Clamp((int)Math.Round(highsTopHz / binHz), _midsEnd + 1, maxBin);
+    }
+
+    public int SampleRate => _sampleRate;
+
+    public void Push(double sample)
+    {
+        _ring[_writeIndex] = (float)sample;
+        _writeIndex = (_writeIndex + 1) % FftSize;
+        if (_pendingSamples < FftSize) _pendingSamples++;
+    }
+
+    public void PushSilence(int count)
+    {
+        if (count <= 0) return;
+        if (count >= FftSize)
+        {
+            Array.Clear(_ring);
+            _writeIndex = 0;
+            _pendingSamples = FftSize;
+            return;
+        }
+        for (var i = 0; i < count; i++)
+        {
+            Push(0);
+        }
+    }
+
+    public (double Bass, double Mids, double Highs) Analyze()
+    {
+        if (_pendingSamples == 0)
+        {
+            _bass *= SilentDecay;
+            _mids *= SilentDecay;
+            _highs *= SilentDecay;
+            return (_bass, _mids, _highs);
+        }
+
+        _pendingSamples = 0;
+
+        // Oldest sample first, windowed, in bit-reversed order.
+        for (var i = 0; i < FftSize; i++)
+        {
+            var source = (_writeIndex + i) % FftSize;
+            var target = _bitReverse[i];
+            _re[target] = _ring[source] * _window[i];
+            _im[target] = 0;
+        }
+
+        for (var size = 2; size <= FftSize; size <<= 1)
+        {
+            var half = size >> 1;
+            var step = FftSize / size;
+            for (var start = 0; start < FftSize; start += size)
+            {
+                for (var k = 0; k < half; k++)
+                {
+                    var wr = _cos[k * step];
+                    var wi = _sin[k * step];
+                    var a = start + k;
+                    var b = a + half;
+                    var tr = _re[b] * wr - _im[b] * wi;
+                    var ti = _re[b] * wi + _im[b] * wr;
+                    _re[b] = _re[a] - tr;
+                    _im[b] = _im[a] - ti;
+                    _re[a] += tr;
+                    _im[a] += ti;
+                }
+            }
+        }
+
+        _bass = Normalize(BandPower(_bassStart, _bassEnd), BassGain);
+        _mids = Normalize(BandPower(_bassEnd, _midsEnd), MidsGain);
+        _highs = Normalize(BandPower(_midsEnd, _highsEnd), HighsGain);
+        return (_bass, _mids, _highs);
+    }
+
+    private double BandPower(int start, int end)
+    {
+        double sum = 0;
+        for (var k = start; k < end; k++)
+        {
+            sum += _re[k] * _re[k] + _im[k] * _im[k];
+        }
+        return sum;
+    }
+
+    // Parseval: windowed mean square = (2 / N) * sum(|X_k|^2) / sum(w^2) for
+    // one-sided bins, giving the band's RMS on the same scale as "value".
+    private double Normalize(double bandPower, double gain)
+    {
+        var rms = Math.Sqrt(2 * bandPower / (FftSize * _windowPower)) * gain;
+        return double.IsFinite(rms) ? Math.Clamp(rms, 0, 1) : 0;
+    }
+
+    /// <summary>
+    /// Feeds pure tones at 44.1 and 48 kHz and checks each lands in its band.
+    /// Prints one JSON line per case; exits with code 1 if any check fails.
+    /// </summary>
+    public static void RunSelfTest()
+    {
+        var failures = 0;
+        foreach (var rate in new[] { 44100, 48000 })
+        {
+            foreach (var (hz, expected) in new[] { (60.0, "bass"), (150.0, "bass"), (1000.0, "mids"), (6000.0, "highs"), (10000.0, "highs") })
+            {
+                var analyzer = new BandAnalyzer(rate);
+                for (var i = 0; i < FftSize; i++)
+                {
+                    analyzer.Push(0.5 * Math.Sin(2 * Math.PI * hz * i / rate));
+                }
+                var (bass, mids, highs) = analyzer.Analyze();
+                var dominant = bass >= mids && bass >= highs ? "bass" : mids >= highs ? "mids" : "highs";
+                var pass = dominant == expected;
+                if (!pass) failures++;
+                Console.WriteLine(JsonSerializer.Serialize(new { rate, hz, bass, mids, highs, dominant, pass }));
+            }
+
+            var silent = new BandAnalyzer(rate);
+            silent.PushSilence(FftSize);
+            var quiet = silent.Analyze();
+            var silentPass = quiet.Bass == 0 && quiet.Mids == 0 && quiet.Highs == 0;
+            if (!silentPass) failures++;
+            Console.WriteLine(JsonSerializer.Serialize(new { rate, hz = 0, quiet.Bass, quiet.Mids, quiet.Highs, pass = silentPass }));
+        }
+
+        Environment.Exit(failures == 0 ? 0 : 1);
     }
 }
 
