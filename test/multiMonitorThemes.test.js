@@ -38,7 +38,15 @@ loadTheme("shared.js");
 test("multiMonitorThemes - sideBars multi-monitor edge suppression and symmetry", () => {
   loadTheme("sideBars.js");
 
-  // Single monitor: draws both left and right (202 drawn commands)
+  // 101 bars per side at 1080p, each drawn with 3 layered glow passes in the
+  // default balanced mode (2 halos + core): 303 roundRects per side.
+  const PER_SIDE = 101 * 3;
+  const sidesOf = (ctx) => ({
+    left: ctx.drawn.some((cmd) => cmd[0] === "roundRect" && cmd[1] < 960),
+    right: ctx.drawn.some((cmd) => cmd[0] === "roundRect" && cmd[1] > 960)
+  });
+
+  // Single monitor: draws both left and right
   const ctxSingle = createMockContext();
   window.ParalineSideBars.drawSideBars({
     context: ctxSingle,
@@ -51,9 +59,10 @@ test("multiMonitorThemes - sideBars multi-monitor edge suppression and symmetry"
       isMirrored: false
     }
   });
-  assert.strictEqual(ctxSingle.drawn.length, 202);
+  assert.strictEqual(ctxSingle.drawn.length, PER_SIDE * 2);
+  assert.deepStrictEqual(sidesOf(ctxSingle), { left: true, right: true });
 
-  // Dual monitor - Left: draws only left edge (101 commands)
+  // Dual monitor - Left: draws only left edge
   const ctxLeft = createMockContext();
   window.ParalineSideBars.drawSideBars({
     context: ctxLeft,
@@ -66,9 +75,10 @@ test("multiMonitorThemes - sideBars multi-monitor edge suppression and symmetry"
       isMirrored: false
     }
   });
-  assert.strictEqual(ctxLeft.drawn.length, 101);
+  assert.strictEqual(ctxLeft.drawn.length, PER_SIDE);
+  assert.deepStrictEqual(sidesOf(ctxLeft), { left: true, right: false });
 
-  // Dual monitor - Right: draws only right edge (101 commands)
+  // Dual monitor - Right: draws only right edge
   const ctxRight = createMockContext();
   window.ParalineSideBars.drawSideBars({
     context: ctxRight,
@@ -81,9 +91,10 @@ test("multiMonitorThemes - sideBars multi-monitor edge suppression and symmetry"
       isMirrored: true
     }
   });
-  assert.strictEqual(ctxRight.drawn.length, 101);
+  assert.strictEqual(ctxRight.drawn.length, PER_SIDE);
+  assert.deepStrictEqual(sidesOf(ctxRight), { left: false, right: true });
 
-  // 3-monitor setup - Center: both suppressed. Should NOT vanish, draws 202 commands!
+  // 3-monitor setup - Center: both suppressed. Should NOT vanish: both sides drawn!
   const ctxCenter = createMockContext();
   window.ParalineSideBars.drawSideBars({
     context: ctxCenter,
@@ -96,7 +107,8 @@ test("multiMonitorThemes - sideBars multi-monitor edge suppression and symmetry"
       isMirrored: false
     }
   });
-  assert.strictEqual(ctxCenter.drawn.length, 202);
+  assert.strictEqual(ctxCenter.drawn.length, PER_SIDE * 2);
+  assert.deepStrictEqual(sidesOf(ctxCenter), { left: true, right: true });
 
   // Invalid customColors should not throw or crash
   const ctxInvalidColors = createMockContext();
@@ -1928,4 +1940,2322 @@ test("multiMonitorThemes - snowBubbleParticles pause, clock reset, and dual-laye
   // Gradient stops stay normalized so only globalAlpha carries opacity.
   assert.deepStrictEqual(target.radials[0].stops[0], [0, "rgba(255, 255, 255, 1)"]);
   assert.strictEqual(target.shadowBlur, 0);
+});
+
+// --- Edge Crystals ---
+
+function drawCrystals(ctx, overrides = {}) {
+  window.ParalineEdgeCrystals.drawEdgeCrystals({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.3,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      flutterStyle: "balanced",
+      density: "medium",
+      glowStrength: "medium",
+      colorStyle: "blue",
+      edgeMode: "both",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+// Feeds one frame per entry ({ level, bands }) at 60 FPS; returns the last time.
+function runCrystalFrames(frames, startTime = 0, settings = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawCrystals(createMockContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings });
+  }
+  return time;
+}
+
+function steadyCrystalFrames(count, level, bands = { bass: level, mids: level, highs: level }) {
+  return Array.from({ length: count }, (_, i) => {
+    const wobble = 0.01 * Math.sin(i * 0.7);
+    return {
+      level: level + wobble,
+      bands: { bass: bands.bass + wobble, mids: bands.mids + wobble, highs: bands.highs + wobble }
+    };
+  });
+}
+
+// Measures a frame: lit shards, longest shard, glow, and diamond tips.
+function measureCrystals(ctx) {
+  const passes = ctx.strokes;
+  const cores = passes.filter((s) => s.lineWidth > 1.5 && s.lineWidth < 4);
+  const halos = passes.filter((s) => s.lineWidth >= 4);
+  const tips = passes.filter((s) => s.lineWidth <= 1.5);
+  const segments = edgeSegments(ctx);
+  const lengths = segments.map(([x1, y1, x2, y2]) => Math.hypot(x2 - x1, y2 - y1));
+  return {
+    cores: cores.length,
+    tips: tips.length,
+    maxLength: Math.max(0, ...lengths),
+    meanLength: lengths.reduce((s, l) => s + l, 0) / Math.max(1, lengths.length),
+    maxHaloAlpha: Math.max(0, ...halos.map((s) => s.globalAlpha)),
+    maxHaloWidth: Math.max(0, ...halos.map((s) => s.lineWidth)),
+    xs: segments.flatMap(([x1, , x2]) => [x1, x2])
+  };
+}
+
+function measureCrystalsAt(time, frame, settings = {}, performanceMode = "quality") {
+  const ctx = createRecordingContext();
+  drawCrystals(ctx, { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode });
+  return { ...measureCrystals(ctx), ctx };
+}
+
+test("multiMonitorThemes - edgeCrystals draws layered vector glow without shadowBlur", () => {
+  loadTheme("edgeCrystals.js");
+  const time = runCrystalFrames(steadyCrystalFrames(60, 0.3));
+
+  const ctx = createRecordingContext();
+  drawCrystals(ctx, { time: time + 1 / 60, smoothedLevel: 0.3, audioBands: { bass: 0.3, mids: 0.3, highs: 0 } });
+  assert.ok(ctx.strokes.length > 0);
+  assert.ok(ctx.strokes.every((s) => s.shadowBlur === 0));
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.shadowBlur, 0);
+
+  // Quality: outer 6x at 0.35, inner 3x at 0.65, core at 1.0 (alpha relative to the shard opacity).
+  const core = 2.2;
+  const [outer, inner, crisp] = ctx.strokes;
+  assert.ok(Math.abs(outer.lineWidth - core * 6) < 1e-9, `outer ${outer.lineWidth}`);
+  assert.ok(Math.abs(inner.lineWidth - core * 3) < 1e-9, `inner ${inner.lineWidth}`);
+  assert.ok(Math.abs(crisp.lineWidth - core) < 1e-9, `core ${crisp.lineWidth}`);
+  assert.ok(Math.abs(outer.globalAlpha / crisp.globalAlpha - 0.35) < 1e-9);
+  assert.ok(Math.abs(inner.globalAlpha / crisp.globalAlpha - 0.65) < 1e-9);
+  assert.strictEqual(ctx.strokes.length % 3, 0, "three passes per shard (no diamond tips without highs)");
+
+  // Performance: halo + core; desktop shards are longer than the preview's ~10-32 px.
+  const perf = createRecordingContext();
+  drawCrystals(perf, { time: time + 2 / 60, smoothedLevel: 0.3, audioBands: { bass: 0.3, mids: 0.3, highs: 0 }, performanceMode: "performance" });
+  assert.strictEqual(perf.strokes.length % 2, 0);
+  assert.ok(measureCrystals(ctx).maxLength > 32, `longest shard ${measureCrystals(ctx).maxLength}px`);
+
+  // Glow strength widens and brightens the halos.
+  const halo = (settings) => {
+    const c = createRecordingContext();
+    drawCrystals(c, { time: time + 3 / 60, smoothedLevel: 0.3, audioBands: { bass: 0.3, mids: 0.3, highs: 0 }, settings });
+    return { width: c.strokes[0].lineWidth, alpha: c.strokes[0].globalAlpha / c.strokes[2].globalAlpha };
+  };
+  const soft = halo({ glowStrength: "soft" });
+  const strong = halo({ glowStrength: "strong" });
+  const customMid = halo({ glowStrength: "custom", customGlowStrength: 30 });
+  const medium = halo({});
+  assert.ok(soft.width < medium.width && medium.width < strong.width);
+  assert.ok(soft.alpha < medium.alpha && medium.alpha < strong.alpha);
+  assert.ok(Math.abs(customMid.width - medium.width) < 1e-9 && Math.abs(customMid.alpha - medium.alpha) < 1e-9);
+  assert.ok(halo({ glowStrength: "custom", customGlowStrength: 90 }).alpha > halo({ glowStrength: "custom", customGlowStrength: 10 }).alpha);
+});
+
+test("multiMonitorThemes - edgeCrystals highs ignite flicker and diamond tips", () => {
+  loadTheme("edgeCrystals.js");
+  const dark = { bass: 0.25, mids: 0.25, highs: 0 };
+  let time = runCrystalFrames(steadyCrystalFrames(90, 0.25, dark));
+  const noHighs = measureCrystalsAt((time += 1 / 60), { level: 0.25, bands: dark });
+  assert.strictEqual(noHighs.tips, 0, "no diamond tips without highs");
+
+  // Bright cymbals: same overall level, strong highs.
+  const bright = { bass: 0.25, mids: 0.25, highs: 0.7 };
+  time = runCrystalFrames(steadyCrystalFrames(30, 0.25, bright), time);
+  const withHighs = measureCrystalsAt((time += 1 / 60), { level: 0.25, bands: bright });
+  assert.ok(withHighs.tips >= 5, `diamond tips ${withHighs.tips}`);
+  assert.ok(withHighs.cores > noHighs.cores, `lit shards ${noHighs.cores} -> ${withHighs.cores}`);
+  const tipColors = withHighs.ctx.strokes.filter((s) => s.lineWidth <= 1.5).map((s) => s.strokeStyle);
+  assert.ok(tipColors.every((c) => c.startsWith("rgba(") && c.endsWith(", 1)")));
+
+  // A hi-hat transient flashes a sparkle that decays within ~0.3 s.
+  loadTheme("edgeCrystals.js");
+  time = runCrystalFrames(steadyCrystalFrames(90, 0.25, { bass: 0.25, mids: 0.25, highs: 0.1 }));
+  time = runCrystalFrames([{ level: 0.25, bands: { bass: 0.25, mids: 0.25, highs: 0.45 } }], time);
+  const flash = window.ParalineEdgeCrystals.getCrystalSnapshot().sparkle;
+  assert.ok(flash > 0.5, `sparkle ${flash}`);
+  time = runCrystalFrames(steadyCrystalFrames(20, 0.25, { bass: 0.25, mids: 0.25, highs: 0.1 }), time);
+  assert.ok(window.ParalineEdgeCrystals.getCrystalSnapshot().sparkle < 0.15);
+});
+
+test("multiMonitorThemes - edgeCrystals bass kicks burst outward and surge the glow", () => {
+  loadTheme("edgeCrystals.js");
+  const quietBands = { bass: 0.2, mids: 0.2, highs: 0.05 };
+  let time = runCrystalFrames(steadyCrystalFrames(120, 0.2, quietBands));
+  const quiet = measureCrystalsAt((time += 1 / 60), { level: 0.2, bands: quietBands });
+  assert.strictEqual(window.ParalineEdgeCrystals.getCrystalSnapshot().beatPulse, 0);
+
+  // Kick: bass jumps; overall level only moves a little.
+  let bass = 0.2;
+  for (let i = 0; i < 4; i++) {
+    bass += (0.95 - bass) * 0.35;
+    time = runCrystalFrames([{ level: 0.24, bands: { bass, mids: 0.2, highs: 0.05 } }], time);
+  }
+  const kick = measureCrystalsAt((time += 1 / 60), { level: 0.24, bands: { bass: 0.95, mids: 0.2, highs: 0.05 } });
+  const pulse = window.ParalineEdgeCrystals.getCrystalSnapshot().beatPulse;
+  assert.ok(pulse > 0.7, `beat pulse ${pulse}`);
+  assert.ok(kick.meanLength > quiet.meanLength * 1.4, `burst ${quiet.meanLength} -> ${kick.meanLength}px`);
+  assert.ok(kick.maxHaloWidth > quiet.maxHaloWidth * 1.2, `halo width ${quiet.maxHaloWidth} -> ${kick.maxHaloWidth}`);
+  assert.ok(kick.maxHaloAlpha > quiet.maxHaloAlpha * 1.3, `halo alpha ${quiet.maxHaloAlpha} -> ${kick.maxHaloAlpha}`);
+
+  // Settles back after the kick.
+  time = runCrystalFrames(steadyCrystalFrames(60, 0.2, quietBands), time);
+  assert.ok(window.ParalineEdgeCrystals.getCrystalSnapshot().beatPulse < 0.01);
+
+  // Steady bass and slow swells are not kicks.
+  loadTheme("edgeCrystals.js");
+  let maxPulse = 0;
+  let t = 0;
+  for (let i = 0; i < 240; i++) {
+    t += 1 / 60;
+    const level = 0.1 + (0.5 * i) / 240;
+    drawCrystals(createMockContext(), { time: t, smoothedLevel: level, audioBands: { bass: level, mids: level, highs: level } });
+    maxPulse = Math.max(maxPulse, window.ParalineEdgeCrystals.getCrystalSnapshot().beatPulse);
+  }
+  assert.strictEqual(maxPulse, 0);
+
+  // Without audioBands the theme falls back to smoothedLevel for every band.
+  loadTheme("edgeCrystals.js");
+  t = 0;
+  for (let i = 0; i < 60; i++) {
+    t += 1 / 60;
+    assert.doesNotThrow(() => drawCrystals(createMockContext(), { time: t, smoothedLevel: 0.4 }));
+  }
+  const fallback = window.ParalineEdgeCrystals.getCrystalSnapshot();
+  assert.ok(Math.abs(fallback.bass - 0.4) < 0.01 && Math.abs(fallback.highs - 0.4) < 0.01);
+  assert.doesNotThrow(() => drawCrystals(createMockContext(), { time: t + 1 / 60, smoothedLevel: 0.4, audioBands: { bass: NaN } }));
+});
+
+test("multiMonitorThemes - edgeCrystals edgeMode, suppressedEdges, density, and colors", () => {
+  loadTheme("edgeCrystals.js");
+  let time = runCrystalFrames(steadyCrystalFrames(30, 0.35));
+  const sides = (settings) => {
+    const m = measureCrystalsAt((time += 1 / 60), { level: 0.35, bands: { bass: 0.35, mids: 0.35, highs: 0.35 } }, settings);
+    return { left: m.xs.some((x) => x < 960), right: m.xs.some((x) => x > 960), m };
+  };
+
+  assert.deepStrictEqual((({ left, right }) => ({ left, right }))(sides({})), { left: true, right: true });
+  assert.deepStrictEqual((({ left, right }) => ({ left, right }))(sides({ edgeMode: "left" })), { left: true, right: false });
+  assert.deepStrictEqual((({ left, right }) => ({ left, right }))(sides({ edgeMode: "right" })), { left: false, right: true });
+  assert.deepStrictEqual((({ left, right }) => ({ left, right }))(sides({ suppressedEdges: { left: true } })), { left: false, right: true });
+  assert.deepStrictEqual((({ left, right }) => ({ left, right }))(sides({ suppressedEdges: { right: true } })), { left: true, right: false });
+  // Center of three displays: both sides still drawn.
+  assert.deepStrictEqual((({ left, right }) => ({ left, right }))(sides({ suppressedEdges: { left: true, right: true } })), { left: true, right: true });
+
+  // Shards hug the edges.
+  const all = sides({}).m.xs;
+  assert.ok(all.every((x) => x < 300 || x > 1620), "shards stay near the edges");
+
+  // Density: presets and customGap, scaled with screen height.
+  const count = (settings, height = 1080) => {
+    loadTheme("edgeCrystals.js");
+    drawCrystals(createMockContext(), { height, settings });
+    return window.ParalineEdgeCrystals.getCrystalSnapshot().strokeCount / 2;
+  };
+  assert.strictEqual(count({ density: "low" }), 18);
+  assert.strictEqual(count({ density: "medium" }), 28);
+  assert.strictEqual(count({ density: "high" }), 38);
+  assert.ok(count({ density: "custom", customGap: 4 }) > count({ density: "custom", customGap: 25 }));
+  assert.strictEqual(count({ density: "medium" }, 2160), 56);
+
+  // Colors: presets, custom palettes, and invalid input never break drawing.
+  loadTheme("edgeCrystals.js");
+  time = runCrystalFrames(steadyCrystalFrames(30, 0.35));
+  const colorsOf = (settings) => {
+    const ctx = createRecordingContext();
+    assert.doesNotThrow(() => drawCrystals(ctx, { time: (time += 1 / 60), smoothedLevel: 0.35, audioBands: { bass: 0.35, mids: 0.35, highs: 0.35 }, settings }));
+    const styles = [...new Set(ctx.strokes.map((s) => s.strokeStyle))];
+    assert.ok(styles.length > 0 && styles.every((c) => typeof c === "string" && !c.includes("NaN") && !c.includes("undefined")));
+    return styles;
+  };
+  const custom = colorsOf({ colorStyle: "custom", customColors: ["#ff8800", "#00ff88", "#8800ff"] });
+  assert.ok(custom.some((c) => c.startsWith("rgba(255, 136, 0,")));
+  const invalid = colorsOf({ colorStyle: "custom", customColors: ["invalid-hex", null, 123] });
+  assert.ok(invalid.some((c) => c.startsWith("rgba(108, 194, 255,") || c.startsWith("rgba(54, 126, 235,")));
+  colorsOf({ colorStyle: "custom", customColors: undefined });
+  for (const colorStyle of ["blue", "purple", "red", "white", "unknown"]) colorsOf({ colorStyle });
+});
+
+test("multiMonitorThemes - edgeCrystals pause freeze, clock reset, and dual-layer opacity", () => {
+  loadTheme("edgeCrystals.js");
+  const time = runCrystalFrames(steadyCrystalFrames(60, 0.4), 200);
+
+  // Paused clock: identical frames regardless of the incoming audio.
+  const frozen = JSON.stringify(window.ParalineEdgeCrystals.getCrystalSnapshot());
+  const a = createRecordingContext();
+  drawCrystals(a, { time, smoothedLevel: 0.9, audioBands: { bass: 1, mids: 1, highs: 1 } });
+  const b = createRecordingContext();
+  drawCrystals(b, { time, smoothedLevel: 0, audioBands: { bass: 0, mids: 0, highs: 0 } });
+  assert.deepStrictEqual(a.drawn, b.drawn);
+  assert.strictEqual(JSON.stringify(window.ParalineEdgeCrystals.getCrystalSnapshot()), frozen);
+
+  // Clock reset: advances one small step instead of jumping.
+  const before = window.ParalineEdgeCrystals.getCrystalSnapshot().simTime;
+  drawCrystals(createMockContext(), { time: 0.5, smoothedLevel: 0.4 });
+  const after = window.ParalineEdgeCrystals.getCrystalSnapshot().simTime;
+  assert.ok(after > before && after - before < 0.05);
+
+  // Dual theme: the same frame through a 0.5 layer-opacity proxy has exactly half the alpha.
+  loadTheme("edgeCrystals.js");
+  const direct = createRecordingContext();
+  drawCrystals(direct, { time: 0.016, smoothedLevel: 0.4, audioBands: { bass: 0.4, mids: 0.4, highs: 0.5 } });
+  loadTheme("edgeCrystals.js");
+  const target = createRecordingContext();
+  drawCrystals(createLayerProxy(target, 0.5), { time: 0.016, smoothedLevel: 0.4, audioBands: { bass: 0.4, mids: 0.4, highs: 0.5 } });
+  assert.strictEqual(target.strokes.length, direct.strokes.length);
+  target.strokes.forEach((s, i) => {
+    assert.ok(Math.abs(s.globalAlpha - direct.strokes[i].globalAlpha * 0.5) < 1e-9);
+  });
+  assert.strictEqual(target.shadowBlur, 0);
+});
+
+// --- Side Bars (v3.0) ---
+
+// Records each fill with its globalAlpha and the roundRects in its path.
+function createBarsContext() {
+  const ctx = createRecordingContext();
+  ctx.fills = [];
+  let rects = [];
+  ctx.beginPath = function beginPath() { rects = []; };
+  ctx.roundRect = function roundRect(x, y, w, h) { this.drawn.push(["roundRect", x, y, w, h]); rects.push([x, y, w, h]); };
+  ctx.fill = function fill() { this.fills.push({ globalAlpha: this.globalAlpha, fillStyle: this.fillStyle, rects, shadowBlur: this.shadowBlur }); };
+  return ctx;
+}
+
+function drawBars(ctx, overrides = {}) {
+  window.ParalineSideBars.drawSideBars({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.3,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      colorStyle: "multicolor",
+      barThickness: "thick",
+      sensitivity: "medium",
+      barDensity: "medium",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      isMirrored: false,
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+function runBarFrames(frames, startTime = 0, settings = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawBars(createMockContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings });
+  }
+  return time;
+}
+
+function steadyBandFrames(count, level, bands = { bass: level, mids: level, highs: level }) {
+  return Array.from({ length: count }, (_, i) => {
+    const wobble = 0.008 * Math.sin(i * 0.7);
+    return { level: level + wobble, bands: { bass: bands.bass + wobble, mids: bands.mids + wobble, highs: bands.highs + wobble } };
+  });
+}
+
+// Left-side core bar lengths keyed by distance from center (0 middle .. 1 ends).
+function barProfile(ctx, passesPerBar = 3) {
+  const cores = ctx.fills.filter((_, i) => i % passesPerBar === passesPerBar - 1);
+  return cores.map((fill) => {
+    const [x, y, w, h] = fill.rects[0];
+    const center = y + h / 2;
+    return { d: Math.abs(center - 540) / 540, length: w, alpha: fill.globalAlpha };
+  });
+}
+
+function meanLength(profile, from, to) {
+  const bars = profile.filter((b) => b.d >= from && b.d <= to);
+  return bars.reduce((s, b) => s + b.length, 0) / Math.max(1, bars.length);
+}
+
+test("multiMonitorThemes - sideBars layered glow, frequency mapping, and beat kicks", () => {
+  loadTheme("sideBars.js");
+  let time = runBarFrames(steadyBandFrames(60, 0.3));
+  const ctx = createBarsContext();
+  drawBars(ctx, { time: (time += 1 / 60), smoothedLevel: 0.3, audioBands: { bass: 0.3, mids: 0.3, highs: 0.3 } });
+
+  // Three passes per bar (halo, halo, core), both bars of a row per pass, no shadowBlur.
+  assert.strictEqual(ctx.fills.length % 3, 0);
+  assert.ok(ctx.fills.every((f) => f.shadowBlur === 0 && f.rects.length === 2));
+  const [outer, inner, core] = ctx.fills;
+  assert.ok(outer.rects[0][3] > inner.rects[0][3] && inner.rects[0][3] > core.rects[0][3], "halos are larger than the bar");
+  assert.ok(Math.abs(outer.globalAlpha / core.globalAlpha - 0.12) < 1e-9);
+  assert.ok(Math.abs(inner.globalAlpha / core.globalAlpha - 0.32) < 1e-9);
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.shadowBlur, 0);
+
+  // Performance: one halo + core.
+  const perf = createBarsContext();
+  drawBars(perf, { time: (time += 1 / 60), performanceMode: "performance" });
+  assert.strictEqual(perf.fills.length, (ctx.fills.length / 3) * 2);
+
+  // Bass-only music drives the middle; highs-only music drives the ends.
+  const shape = (bands) => {
+    loadTheme("sideBars.js");
+    const t = runBarFrames(steadyBandFrames(90, 0.3, bands));
+    const c = createBarsContext();
+    drawBars(c, { time: t + 1 / 60, smoothedLevel: 0.3, audioBands: bands });
+    const profile = barProfile(c);
+    return { center: meanLength(profile, 0, 0.15), outer: meanLength(profile, 0.85, 1) };
+  };
+  const bassy = shape({ bass: 0.6, mids: 0, highs: 0 });
+  const bright = shape({ bass: 0, mids: 0, highs: 0.6 });
+  assert.ok(bassy.center > bright.center * 2, `center: bass ${bassy.center} vs highs ${bright.center}`);
+  assert.ok(bright.outer > bassy.outer * 2, `outer: highs ${bright.outer} vs bass ${bassy.outer}`);
+
+  // A bass kick punches the center bars and brightens their halos.
+  loadTheme("sideBars.js");
+  const quietBands = { bass: 0.2, mids: 0.2, highs: 0.1 };
+  time = runBarFrames(steadyBandFrames(120, 0.2, quietBands));
+  const quietCtx = createBarsContext();
+  drawBars(quietCtx, { time: (time += 1 / 60), smoothedLevel: 0.2, audioBands: quietBands });
+  let bass = 0.2;
+  for (let i = 0; i < 4; i++) {
+    bass += (0.95 - bass) * 0.35;
+    time = runBarFrames([{ level: 0.24, bands: { bass, mids: 0.2, highs: 0.1 } }], time);
+  }
+  const kickCtx = createBarsContext();
+  drawBars(kickCtx, { time: (time += 1 / 60), smoothedLevel: 0.24, audioBands: { bass: 0.95, mids: 0.2, highs: 0.1 } });
+  assert.ok(window.ParalineSideBars.getSideBarsSnapshot().beatPulse > 0.7);
+  const quietCenter = meanLength(barProfile(quietCtx), 0, 0.1);
+  const kickCenter = meanLength(barProfile(kickCtx), 0, 0.1);
+  assert.ok(kickCenter > quietCenter * 1.6, `center kick ${quietCenter} -> ${kickCenter}`);
+  const centerHalo = (c) => Math.max(...c.fills.filter((f, i) => i % 3 === 0 && Math.abs(f.rects[0][1] - 540) < 40).map((f) => f.globalAlpha));
+  assert.ok(centerHalo(kickCtx) > centerHalo(quietCtx) * 1.4);
+
+  // Without audioBands every band follows smoothedLevel.
+  loadTheme("sideBars.js");
+  runBarFrames(Array.from({ length: 60 }, () => ({ level: 0.4 })));
+  const snap = window.ParalineSideBars.getSideBarsSnapshot();
+  assert.ok(Math.abs(snap.bass - 0.4) < 0.01 && Math.abs(snap.highs - 0.4) < 0.01);
+});
+
+test("multiMonitorThemes - sideBars pause freeze, colors, and dual-layer opacity", () => {
+  loadTheme("sideBars.js");
+  const time = runBarFrames(steadyBandFrames(30, 0.4), 50);
+  const a = createBarsContext();
+  drawBars(a, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+  const b = createBarsContext();
+  drawBars(b, { time, smoothedLevel: 0, audioBands: { bass: 0, mids: 0, highs: 0 } });
+  assert.deepStrictEqual(a.drawn, b.drawn);
+  assert.deepStrictEqual(a.fills.map((f) => f.globalAlpha), b.fills.map((f) => f.globalAlpha));
+
+  for (const customColors of [["invalid-hex", null, 123], ["#ff8800", "nope"], undefined]) {
+    const c = createBarsContext();
+    assert.doesNotThrow(() => drawBars(c, { time: time + 1 / 60, settings: { colorStyle: "custom", customColors } }));
+    assert.ok(c.fills.every((f) => !String(f.fillStyle).includes("NaN")));
+  }
+  const mirrored = createBarsContext();
+  assert.doesNotThrow(() => drawBars(mirrored, { time: time + 2 / 60, settings: { isMirrored: true } }));
+
+  loadTheme("sideBars.js");
+  const direct = createBarsContext();
+  drawBars(direct, { time: 0.016, audioBands: { bass: 0.4, mids: 0.3, highs: 0.2 } });
+  loadTheme("sideBars.js");
+  const target = createBarsContext();
+  drawBars(createLayerProxy(target, 0.5), { time: 0.016, audioBands: { bass: 0.4, mids: 0.3, highs: 0.2 } });
+  assert.strictEqual(target.fills.length, direct.fills.length);
+  target.fills.forEach((f, i) => assert.ok(Math.abs(f.globalAlpha - direct.fills[i].globalAlpha * 0.5) < 1e-9));
+  assert.strictEqual(target.shadowBlur, 0);
+});
+
+// --- Ripple Flow (v3.0) ---
+
+function drawRipple(ctx, overrides = {}) {
+  window.ParalineRippleFlow.drawRippleFlow({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.3,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      mode: "sideRipples",
+      intensity: "medium",
+      sensitivity: "medium",
+      colorStyle: "blue",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+function runRippleFrames(frames, startTime = 0, settings = {}, size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawRipple(createMockContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, ...size });
+  }
+  return time;
+}
+
+test("multiMonitorThemes - rippleFlow layered glow and bass surge wavefronts", () => {
+  loadTheme("rippleFlow.js");
+  const quietBands = { bass: 0.2, mids: 0.2, highs: 0 };
+  let time = runRippleFrames(steadyBandFrames(90, 0.2, quietBands));
+
+  const ctx = createRecordingContext();
+  drawRipple(ctx, { time: (time += 1 / 60), smoothedLevel: 0.2, audioBands: quietBands });
+  assert.ok(ctx.strokes.length > 0 && ctx.strokes.length % 3 === 0, "three passes per segment");
+  assert.ok(ctx.strokes.every((s) => s.shadowBlur === 0));
+  const [outer, inner, core] = ctx.strokes;
+  assert.ok(Math.abs(outer.lineWidth / core.lineWidth - 6) < 1e-9 && Math.abs(inner.lineWidth / core.lineWidth - 3) < 1e-9);
+  assert.ok(Math.abs(outer.globalAlpha / core.globalAlpha - 0.12) < 1e-9);
+  assert.ok(Math.abs(inner.globalAlpha / core.globalAlpha - 0.32) < 1e-9);
+  assert.strictEqual(ctx.globalAlpha, 1);
+  const quietMaxCore = Math.max(...ctx.strokes.filter((_, i) => i % 3 === 2).map((s) => s.lineWidth));
+
+  const perf = createRecordingContext();
+  drawRipple(perf, { time: (time += 1 / 60), smoothedLevel: 0.2, audioBands: quietBands, performanceMode: "performance" });
+  assert.strictEqual(perf.strokes.length % 2, 0);
+
+  // A bass kick launches a surge front with a thicker, brighter line.
+  assert.ok(window.ParalineRippleFlow.getRippleFlowSnapshot().fronts.every((f) => f.surge === 0));
+  let bass = 0.2;
+  for (let i = 0; i < 4; i++) {
+    bass += (0.95 - bass) * 0.35;
+    time = runRippleFrames([{ level: 0.24, bands: { bass, mids: 0.2, highs: 0 } }], time);
+  }
+  const snapshot = window.ParalineRippleFlow.getRippleFlowSnapshot();
+  assert.ok(snapshot.fronts[0].surge > 0.6, `surge ${snapshot.fronts[0].surge}`);
+  assert.strictEqual(snapshot.fronts.filter((f) => f.surge > 0).length, 1, "one surge per kick");
+  time = runRippleFrames(steadyBandFrames(20, 0.2, quietBands), time);
+  const surgeCtx = createRecordingContext();
+  drawRipple(surgeCtx, { time: (time += 1 / 60), smoothedLevel: 0.2, audioBands: quietBands });
+  const surgeMaxCore = Math.max(...surgeCtx.strokes.filter((_, i) => i % 3 === 2).map((s) => s.lineWidth));
+  assert.ok(surgeMaxCore > quietMaxCore * 1.3, `core ${quietMaxCore} -> ${surgeMaxCore}`);
+
+  // Steady bass does not surge.
+  loadTheme("rippleFlow.js");
+  runRippleFrames(steadyBandFrames(240, 0.4));
+  assert.ok(window.ParalineRippleFlow.getRippleFlowSnapshot().fronts.every((f) => f.surge === 0));
+});
+
+test("multiMonitorThemes - rippleFlow mids speed, highs sparkle gaps, and wide-screen travel", () => {
+  const leadAfter = (bands, settings = {}, size = {}) => {
+    loadTheme("rippleFlow.js");
+    runRippleFrames(steadyBandFrames(60, 0.3, bands), 0, settings, size);
+    return Math.max(...window.ParalineRippleFlow.getRippleFlowSnapshot().fronts.map((f) => f.distance));
+  };
+  const slow = leadAfter({ bass: 0.3, mids: 0, highs: 0.1 });
+  const fast = leadAfter({ bass: 0.3, mids: 0.8, highs: 0.1 });
+  assert.ok(fast > slow * 1.6, `mids speed: ${slow} -> ${fast}px`);
+
+  // Flat mode on wide screens travels faster so waves still reach the edge.
+  const side = leadAfter({ bass: 0.3, mids: 0.3, highs: 0.1 });
+  const flat1080 = leadAfter({ bass: 0.3, mids: 0.3, highs: 0.1 }, { mode: "flatRipples" });
+  const flat4k = leadAfter({ bass: 0.3, mids: 0.3, highs: 0.1 }, { mode: "flatRipples" }, { width: 3840, height: 2160 });
+  assert.ok(flat1080 > side * 1.6, `flat ${flat1080} vs side ${side}`);
+  assert.ok(flat4k > flat1080 * 1.3, `4K flat ${flat4k} vs 1080p flat ${flat1080}`);
+
+  // Highs open the break gaps.
+  const meanGap = (highs) => {
+    loadTheme("rippleFlow.js");
+    const bands = { bass: 0.3, mids: 0.3, highs };
+    let gaps = [];
+    let time = 0;
+    for (let frame = 0; frame < 90; frame++) {
+      time += 1 / 60;
+      const ctx = createBraidContext();
+      drawRipple(ctx, { time, smoothedLevel: 0.3, audioBands: bands });
+      for (const s of ctx.strokes) {
+        if (s.points.length === 4) gaps.push(Math.abs(s.points[2][1] - s.points[1][1]));
+      }
+    }
+    return gaps.reduce((a, b) => a + b, 0) / gaps.length;
+  };
+  assert.ok(meanGap(0.8) > meanGap(0) * 1.8, "highs sparkle the gaps open");
+});
+
+test("multiMonitorThemes - rippleFlow suppressedEdges, colors, pause, and dual-layer opacity", () => {
+  loadTheme("rippleFlow.js");
+  let time = runRippleFrames(steadyBandFrames(60, 0.3));
+  const xsOf = (ctx) => edgeSegments(ctx).flatMap(([x1, , x2]) => [x1, x2]);
+
+  const noLeft = createRecordingContext();
+  drawRipple(noLeft, { time: (time += 1 / 60), settings: { suppressedEdges: { left: true } } });
+  assert.ok(xsOf(noLeft).length > 0 && xsOf(noLeft).every((x) => x > 960));
+  const noRight = createRecordingContext();
+  drawRipple(noRight, { time: (time += 1 / 60), settings: { suppressedEdges: { right: true } } });
+  assert.ok(xsOf(noRight).length > 0 && xsOf(noRight).every((x) => x < 960));
+
+  loadTheme("rippleFlow.js");
+  time = runRippleFrames(steadyBandFrames(60, 0.3), 0, { mode: "flatRipples" });
+  const flatHidden = createRecordingContext();
+  drawRipple(flatHidden, { time: (time += 1 / 60), settings: { mode: "flatRipples", suppressedEdges: { bottom: true } } });
+  assert.strictEqual(flatHidden.strokes.length, 0);
+  const flat = createRecordingContext();
+  drawRipple(flat, { time: (time += 1 / 60), settings: { mode: "flatRipples" } });
+  assert.ok(flat.strokes.length > 0);
+
+  for (const customColors of [["invalid-hex", null, 123], ["#ff8800"], ["#ff8800", "#00ff88", "bad"], undefined]) {
+    const c = createRecordingContext();
+    assert.doesNotThrow(() => drawRipple(c, { time: (time += 1 / 60), settings: { colorStyle: "custom", customColors } }));
+    assert.ok(c.strokes.every((s) => !String(s.strokeStyle).includes("NaN")));
+  }
+
+  // Pause: identical frames and no wavefront movement.
+  loadTheme("rippleFlow.js");
+  time = runRippleFrames(steadyBandFrames(45, 0.3), 30);
+  const frozen = JSON.stringify(window.ParalineRippleFlow.getRippleFlowSnapshot());
+  const a = createRecordingContext();
+  drawRipple(a, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+  const b = createRecordingContext();
+  drawRipple(b, { time, smoothedLevel: 0, audioBands: { bass: 0, mids: 0, highs: 0 } });
+  assert.deepStrictEqual(a.drawn, b.drawn);
+  assert.strictEqual(JSON.stringify(window.ParalineRippleFlow.getRippleFlowSnapshot()), frozen);
+  drawRipple(createMockContext(), { time: 0.25 });
+  const resumed = window.ParalineRippleFlow.getRippleFlowSnapshot().simTime;
+  assert.ok(resumed - JSON.parse(frozen).simTime < 0.05);
+
+  loadTheme("rippleFlow.js");
+  const direct = createRecordingContext();
+  drawRipple(direct, { time: 0.016 });
+  loadTheme("rippleFlow.js");
+  const target = createRecordingContext();
+  drawRipple(createLayerProxy(target, 0.5), { time: 0.016 });
+  assert.strictEqual(target.strokes.length, direct.strokes.length);
+  target.strokes.forEach((s, i) => assert.ok(Math.abs(s.globalAlpha - direct.strokes[i].globalAlpha * 0.5) < 1e-9));
+});
+
+// --- Synthwave Horizon (v3.0) ---
+
+function drawSynth(ctx, overrides = {}) {
+  window.ParalineSynthwaveHorizon.drawSynthwaveHorizon({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.3,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      colorStyle: "outrun",
+      speed: "balanced",
+      horizonHeight: "medium",
+      sunPulse: "on",
+      glowStrength: "medium",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+function runSynthFrames(frames, startTime = 0, settings = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawSynth(createMockContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings });
+  }
+  return time;
+}
+
+function laserStrokes(ctx) {
+  return ctx.strokes.filter((s) => s.strokeStyle && typeof s.strokeStyle === "object" && s.strokeStyle.y1 === 0 && s.strokeStyle.y2 === 0);
+}
+
+test("multiMonitorThemes - synthwaveHorizon freezes when paused instead of scrolling", () => {
+  loadTheme("synthwaveHorizon.js");
+  const time = runSynthFrames(steadyBandFrames(30, 0.4), 10);
+  const before = window.ParalineSynthwaveHorizon.getSynthwaveSnapshot();
+  const a = createBraidContext();
+  drawSynth(a, { time, smoothedLevel: 0.9, audioBands: { bass: 1, mids: 1, highs: 1 } });
+  const b = createBraidContext();
+  drawSynth(b, { time, smoothedLevel: 0.9, audioBands: { bass: 1, mids: 1, highs: 1 } });
+  assert.deepStrictEqual(window.ParalineSynthwaveHorizon.getSynthwaveSnapshot(), before, "grid does not scroll while paused");
+  assert.deepStrictEqual(a.drawn, b.drawn);
+
+  // Clock reset: one small step, not a jump.
+  drawSynth(createMockContext(), { time: 0.2 });
+  const after = window.ParalineSynthwaveHorizon.getSynthwaveSnapshot();
+  assert.ok(after.simTime - before.simTime < 0.05);
+});
+
+test("multiMonitorThemes - synthwaveHorizon layered glow and band reactivity", () => {
+  loadTheme("synthwaveHorizon.js");
+  const quietBands = { bass: 0.25, mids: 0, highs: 0 };
+  let time = runSynthFrames(steadyBandFrames(120, 0.25, quietBands));
+
+  const ctx = createBraidContext();
+  drawSynth(ctx, { time: (time += 1 / 60), smoothedLevel: 0.25, audioBands: quietBands });
+  assert.ok(ctx.strokes.every((s) => s.shadowBlur === 0), "no shadowBlur");
+  const laser = laserStrokes(ctx);
+  assert.strictEqual(laser.length, 3, "laser: two halos + core");
+  assert.ok(laser[0].lineWidth > laser[1].lineWidth && laser[1].lineWidth > laser[2].lineWidth);
+  assert.strictEqual(laser[2].globalAlpha, 1);
+  assert.strictEqual(ctx.globalAlpha, 1);
+
+  // Performance: halos only on the laser.
+  const perf = createBraidContext();
+  drawSynth(perf, { time: (time += 1 / 60), smoothedLevel: 0.25, audioBands: quietBands, performanceMode: "performance" });
+  assert.strictEqual(laserStrokes(perf).length, 2);
+  assert.ok(perf.strokes.length < ctx.strokes.length);
+
+  // Mids raise terrain ripples on the transverse grid lines.
+  const ripple = (mids) => {
+    loadTheme("synthwaveHorizon.js");
+    const bands = { bass: 0.25, mids, highs: 0 };
+    const t = runSynthFrames(steadyBandFrames(60, 0.25, bands));
+    const c = createBraidContext();
+    drawSynth(c, { time: t + 1 / 60, smoothedLevel: 0.25, audioBands: bands });
+    const lines = c.strokes.filter((s) => typeof s.strokeStyle === "string" && s.points.length > 10);
+    return Math.max(...lines.map((s) => {
+      const ys = s.points.map(([, y]) => y);
+      return Math.max(...ys) - Math.min(...ys);
+    }));
+  };
+  assert.ok(ripple(0.8) > ripple(0) + 2, "mids drive the terrain ripple");
+
+  // Highs flare the horizon laser.
+  const flare = (highs) => {
+    loadTheme("synthwaveHorizon.js");
+    const bands = { bass: 0.25, mids: 0.2, highs };
+    const t = runSynthFrames(steadyBandFrames(60, 0.25, bands));
+    const c = createRecordingContext();
+    drawSynth(c, { time: t + 1 / 60, smoothedLevel: 0.25, audioBands: bands });
+    const l = laserStrokes(c);
+    return { core: l[l.length - 1].lineWidth, halo: l[0].globalAlpha };
+  };
+  const dim = flare(0);
+  const bright = flare(0.8);
+  assert.ok(bright.core > dim.core * 1.5 && bright.halo > dim.halo * 1.5, JSON.stringify({ dim, bright }));
+
+  // Bass kicks launch a grid shockwave and flash the micro-sun; steady bass does not.
+  loadTheme("synthwaveHorizon.js");
+  time = runSynthFrames(steadyBandFrames(120, 0.25, quietBands));
+  assert.strictEqual(window.ParalineSynthwaveHorizon.getSynthwaveSnapshot().shockwaveProgress, 0);
+  let bass = 0.25;
+  for (let i = 0; i < 4; i++) {
+    bass += (0.95 - bass) * 0.35;
+    time = runSynthFrames([{ level: 0.28, bands: { bass, mids: 0, highs: 0 } }], time);
+  }
+  const kick = window.ParalineSynthwaveHorizon.getSynthwaveSnapshot();
+  assert.ok(kick.shockwaveProgress > 0 && kick.sunFlash > 0.5, JSON.stringify(kick));
+  const sunCtx = createSnowContext();
+  drawSynth(sunCtx, { time: (time += 1 / 60), smoothedLevel: 0.05, audioBands: { bass: 0.6, mids: 0, highs: 0 } });
+  assert.ok(sunCtx.radials.length === 1, "micro-sun flashes even at a low overall level");
+});
+
+test("multiMonitorThemes - synthwaveHorizon colors, seams, and dual-layer opacity", () => {
+  loadTheme("synthwaveHorizon.js");
+  let time = runSynthFrames(steadyBandFrames(30, 0.4));
+  for (const customColors of [["invalid-hex", null, 123], ["#ff8800"], ["#ff8800", "bad", "#112233"], undefined, "nope"]) {
+    const c = createRecordingContext();
+    assert.doesNotThrow(() => drawSynth(c, { time: (time += 1 / 60), smoothedLevel: 0.4, settings: { colorStyle: "custom", customColors } }));
+    const styles = c.strokes.map((s) => (typeof s.strokeStyle === "string" ? s.strokeStyle : JSON.stringify(s.strokeStyle.stops)));
+    assert.ok(styles.length > 0 && styles.every((s) => !s.includes("NaN") && !s.includes("undefined")));
+  }
+  const partial = createRecordingContext();
+  drawSynth(partial, { time: (time += 1 / 60), smoothedLevel: 0.4, settings: { colorStyle: "custom", customColors: ["#ff8800", "bad", "#112233"] } });
+  assert.ok(JSON.stringify(laserStrokes(partial)[0].strokeStyle.stops).includes("255, 136, 0"), "valid horizon color is used");
+
+  const hidden = createRecordingContext();
+  drawSynth(hidden, { time: (time += 1 / 60), settings: { suppressedEdges: { bottom: true } } });
+  assert.strictEqual(hidden.drawn.length, 0);
+
+  loadTheme("synthwaveHorizon.js");
+  const direct = createRecordingContext();
+  drawSynth(direct, { time: 0.016, smoothedLevel: 0.4 });
+  loadTheme("synthwaveHorizon.js");
+  const target = createRecordingContext();
+  drawSynth(createLayerProxy(target, 0.5), { time: 0.016, smoothedLevel: 0.4 });
+  assert.strictEqual(target.strokes.length, direct.strokes.length);
+  target.strokes.forEach((s, i) => assert.ok(Math.abs(s.globalAlpha - direct.strokes[i].globalAlpha * 0.5) < 1e-9));
+  assert.strictEqual(target.shadowBlur, 0);
+});
+
+
+// --- Patronus Mist ---
+
+function drawMist(ctx, overrides = {}) {
+  window.ParalinePatronusMist.drawPatronusMist({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.3,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      colorStyle: "silver",
+      edgeMode: "bottom",
+      density: "medium",
+      sensitivity: "medium",
+      motionStyle: "balanced",
+      glowStrength: "medium",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      isMirrored: false,
+      panoramic: null,
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+// Mock context that records nothing (fast warm-up frames).
+function createMistQuietContext() {
+  return { ...createMockContext(), moveTo() {}, lineTo() {}, rect() {}, arc() {} };
+}
+
+// Feeds one frame per entry ({ level, bands }) at 60 FPS; returns the last time.
+function runMistFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawMist(createMistQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+function constantMistFrames(count, level, bands = { bass: level, mids: level, highs: level }) {
+  return Array.from({ length: count }, () => ({ level, bands }));
+}
+
+// Records every stroke and fill in draw order with its state and the extent of
+// its path: line points, rect corners, and arc bounds.
+function createMistContext() {
+  const ctx = createRecordingContext();
+  ctx.ops = [];
+  let path = [];
+  const gradient = (kind, geometry) => ({
+    kind,
+    ...geometry,
+    stops: [],
+    addColorStop(position, color) { this.stops.push([position, color]); }
+  });
+  ctx.createLinearGradient = (x0, y0, x1, y1) => gradient("linear", { x0, y0, x1, y1 });
+  ctx.createRadialGradient = (x0, y0, r0, x1, y1, r1) => gradient("radial", { x: x1, y: y1, r: r1 });
+  ctx.beginPath = () => { path = []; };
+  ctx.moveTo = (x, y) => { ctx.drawn.push(["moveTo", x, y]); path.push({ kind: "move", x, y }); };
+  ctx.lineTo = (x, y) => { ctx.drawn.push(["lineTo", x, y]); path.push({ kind: "line", x, y }); };
+  ctx.rect = (x, y, w, h) => { ctx.drawn.push(["rect", x, y, w, h]); path.push({ kind: "rect", x, y, w, h }); };
+  ctx.arc = (x, y, r) => { ctx.drawn.push(["arc", x, y, r]); path.push({ kind: "arc", x, y, r }); };
+  const record = (type, extra) => {
+    const entry = { type, globalAlpha: ctx.globalAlpha, shadowBlur: ctx.shadowBlur, path: path.slice(), ...extra };
+    ctx.ops.push(entry);
+    return entry;
+  };
+  ctx.stroke = () => { ctx.strokes.push(record("stroke", { lineWidth: ctx.lineWidth, strokeStyle: ctx.strokeStyle })); };
+  ctx.fill = () => { record("fill", { fillStyle: ctx.fillStyle }); };
+  return ctx;
+}
+
+// Splits a frame into the four mist passes (plus stardust halos).
+// Silver stardust: core rgb(251, 253, 255) = core lifted 40% to white;
+// halos rgb(217, 241, 254) = mist and core blended.
+const MIST_DUST_CORE = "rgb(251, 253, 255)";
+const MIST_DUST_HALO = "rgb(217, 241, 254)";
+function mistPasses(ctx) {
+  const fills = ctx.ops.filter((op) => op.type === "fill");
+  const strokes = ctx.ops.filter((op) => op.type === "stroke");
+  return {
+    washes: fills.filter((op) => op.fillStyle && op.fillStyle.kind === "linear"),
+    puffs: fills.filter((op) => op.fillStyle && op.fillStyle.kind === "radial"),
+    currents: strokes.filter((op) => op.lineWidth > 6),
+    wisps: strokes.filter((op) => op.lineWidth <= 6),
+    dust: fills.filter((op) => typeof op.fillStyle === "string" && op.fillStyle !== MIST_DUST_HALO),
+    halos: fills.filter((op) => op.fillStyle === MIST_DUST_HALO)
+  };
+}
+
+// Points covered by an op: line points widened by half the stroke, rect
+// corners, and arc extents.
+function mistExtent(op) {
+  const pad = op.type === "stroke" ? op.lineWidth / 2 : 0;
+  const points = [];
+  for (const item of op.path) {
+    if (item.kind === "rect") {
+      points.push([item.x, item.y, 0], [item.x + item.w, item.y + item.h, 0]);
+    } else if (item.kind === "arc") {
+      points.push([item.x - item.r, item.y - item.r, 0], [item.x + item.r, item.y + item.r, 0]);
+    } else {
+      points.push([item.x, item.y, pad]);
+    }
+  }
+  return points;
+}
+
+function mistBox(op) {
+  const points = mistExtent(op);
+  return {
+    x0: Math.min(...points.map((p) => p[0])),
+    x1: Math.max(...points.map((p) => p[0])),
+    y0: Math.min(...points.map((p) => p[1])),
+    y1: Math.max(...points.map((p) => p[1]))
+  };
+}
+
+// Each wash is one rect hugging one edge: returns { edge: depth }.
+function mistWashDepths(ctx, width = 1920, height = 1080) {
+  const depths = {};
+  for (const wash of mistPasses(ctx).washes) {
+    const box = mistBox(wash);
+    if (box.x1 - box.x0 >= width - 1e-6) {
+      if (box.y0 < 1e-6) depths.top = box.y1;
+      else depths.bottom = height - box.y0;
+    } else if (box.x0 < 1e-6) {
+      depths.left = box.x1;
+    } else {
+      depths.right = width - box.x0;
+    }
+  }
+  return depths;
+}
+
+function mistEdgeDistance(edge, x, y, width, height) {
+  if (edge === "bottom") return height - y;
+  if (edge === "top") return y;
+  if (edge === "left") return x;
+  return width - x;
+}
+
+function mistFrameAt(settings = {}, { frames = 120, level = 0.6, bands, performanceMode = "quality", width = 1920, height = 1080 } = {}) {
+  loadTheme("patronusMist.js");
+  const frameBands = bands || { bass: level, mids: level, highs: level };
+  const time = runMistFrames(constantMistFrames(frames, level, frameBands), 0, settings, performanceMode, { width, height });
+  const ctx = createMistContext();
+  drawMist(ctx, { time: time + 1 / 60, smoothedLevel: level, audioBands: frameBands, settings, performanceMode, width, height });
+  return ctx;
+}
+
+// A beat-heavy track: bass kicks every half second, hi-hats between them.
+function mistKickFrames(count, level = 0.6) {
+  return Array.from({ length: count }, (_, i) => {
+    const kick = i % 30 < 3;
+    const hat = i % 15 === 7 || i % 15 === 8;
+    return { level, bands: { bass: kick ? 0.9 : 0.25, mids: level, highs: hat ? 0.75 : 0.15 } };
+  });
+}
+
+test("multiMonitorThemes - patronusMist draws four soft vector passes without shadowBlur", () => {
+  loadTheme("patronusMist.js");
+  let time = runMistFrames(mistKickFrames(180));
+  const ctx = createMistContext();
+  drawMist(ctx, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.25, mids: 0.6, highs: 0.15 } });
+  assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.shadowBlur, 0);
+
+  // Back to front: vapor wash, mist clouds, silky currents, inner wisps, stardust.
+  const passes = mistPasses(ctx);
+  const indexes = (ops) => ops.map((op) => ctx.ops.indexOf(op));
+  const order = [passes.washes, passes.puffs, passes.currents, passes.wisps, [...passes.halos, ...passes.dust]];
+  order.forEach((ops) => assert.ok(ops.length > 0));
+  for (let i = 0; i < order.length - 1; i++) {
+    assert.ok(Math.max(...indexes(order[i])) < Math.min(...indexes(order[i + 1])), `pass ${i} is drawn before pass ${i + 1}`);
+  }
+  assert.strictEqual(passes.washes.length + passes.puffs.length + passes.currents.length + passes.wisps.length +
+    passes.dust.length + passes.halos.length, ctx.ops.length);
+
+  // Gradients feather to zero opacity: the wash fades inward, puffs fade outward.
+  for (const wash of passes.washes) {
+    const stops = wash.fillStyle.stops;
+    assert.ok(stops[0][1].endsWith(", 1)") && stops[stops.length - 1][1].endsWith(", 0)"));
+    assert.ok(Math.abs(wash.fillStyle.x0 - wash.fillStyle.x1) < 1e-9, "bottom wash gradient runs straight up");
+  }
+  for (const puff of passes.puffs) {
+    const stops = puff.fillStyle.stops;
+    assert.strictEqual(stops[0][1], "rgba(248, 251, 255, 1)", "silver-white cloud core");
+    assert.ok(stops[stops.length - 1][1].endsWith(", 0)"));
+  }
+
+  // Mode budgets: quality 3 current passes x 3 ribbons, balanced 2 x 3,
+  // performance 1 x 2; one wisp per ribbon; fewer clouds in lighter modes.
+  const budget = (performanceMode) => {
+    loadTheme("patronusMist.js");
+    const t = runMistFrames(mistKickFrames(150), 0, {}, performanceMode);
+    const c = createMistContext();
+    drawMist(c, { time: t + 1 / 60, smoothedLevel: 0.6, audioBands: { bass: 0.25, mids: 0.6, highs: 0.15 }, performanceMode });
+    const p = mistPasses(c);
+    return {
+      currents: p.currents.length,
+      wisps: p.wisps.length,
+      widths: new Set(p.currents.map((s) => s.lineWidth)).size,
+      puffs: p.puffs.length,
+      halos: p.halos.length,
+      ops: c.ops.length
+    };
+  };
+  const quality = budget("quality");
+  const balanced = budget("balanced");
+  const performance = budget("performance");
+  assert.deepStrictEqual([quality.currents, quality.wisps, quality.widths], [9, 3, 3]);
+  assert.deepStrictEqual([balanced.currents, balanced.wisps, balanced.widths], [6, 3, 2]);
+  assert.deepStrictEqual([performance.currents, performance.wisps, performance.widths], [2, 2, 1]);
+  assert.ok(quality.puffs > balanced.puffs && balanced.puffs > performance.puffs, `${quality.puffs} ${balanced.puffs} ${performance.puffs}`);
+  assert.ok(quality.halos > 0, "quality gives bright motes a soft halo");
+  assert.strictEqual(performance.halos, 0, "performance motes have no halos");
+  assert.ok(performance.ops < quality.ops * 0.7, `ops ${performance.ops} vs ${quality.ops}`);
+});
+
+test("multiMonitorThemes - patronusMist stays subtle: every pass inside its ambient alpha range", () => {
+  // Push every input: loud beats, hi-hats, strong and maximum custom glow, high density.
+  const settingsList = [
+    {},
+    { glowStrength: "soft" },
+    { glowStrength: "strong", density: "high" },
+    { glowStrength: "custom", customGlowStrength: 100, density: "custom", customGap: 2 }
+  ];
+  const ranges = {
+    washes: [0.03, 0.09],
+    puffs: [0.025, 0.09],
+    currents: [0.04, 0.16],
+    wisps: [0.12, 0.28],
+    dust: [0, 0.55],
+    halos: [0, 0.55 * 0.3 + 0.01]
+  };
+  const seen = { washes: [], puffs: [], currents: [], wisps: [], dust: [] };
+  const widths = { currents: [], wisps: [] };
+  const radii = [];
+  for (const settings of settingsList) {
+    for (const performanceMode of ["quality", "balanced", "performance"]) {
+      loadTheme("patronusMist.js");
+      let time = 0;
+      const frames = mistKickFrames(240, 0.75);
+      frames.forEach((frame, i) => {
+        time += 1 / 60;
+        const ctx = i % 6 === 0 ? createMistContext() : createMistQuietContext();
+        drawMist(ctx, { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode });
+        if (!ctx.ops) return;
+        const passes = mistPasses(ctx);
+        for (const [name, [min, max]] of Object.entries(ranges)) {
+          for (const op of passes[name]) {
+            assert.ok(op.globalAlpha >= min - 1e-9 && op.globalAlpha <= max + 1e-9, `${name} alpha ${op.globalAlpha} (${performanceMode})`);
+            if (seen[name]) seen[name].push(op.globalAlpha);
+          }
+        }
+        widths.currents.push(...passes.currents.map((s) => s.lineWidth));
+        widths.wisps.push(...passes.wisps.map((s) => s.lineWidth));
+        for (const op of passes.dust) radii.push(...op.path.filter((p) => p.kind === "arc").map((p) => p.r));
+      });
+    }
+  }
+  // Soft, wide vapor currents topped by whisper-thin wisps; tiny motes.
+  assert.ok(Math.min(...widths.currents) >= 14 - 1e-9 && Math.max(...widths.currents) <= 36 + 1e-9,
+    `current widths ${Math.min(...widths.currents)}-${Math.max(...widths.currents)}`);
+  assert.ok(Math.min(...widths.wisps) >= 1.5 - 1e-9 && Math.max(...widths.wisps) <= 3 + 1e-9);
+  assert.ok(Math.min(...radii) >= 0.8 - 1e-9 && Math.max(...radii) <= 2.2 + 1e-9, `mote radii ${Math.min(...radii)}-${Math.max(...radii)}`);
+  // The ranges are actually used: loud frames reach the bright end, soft ones the dim end.
+  assert.ok(Math.max(...seen.wisps) > 0.25 && Math.min(...seen.wisps) < 0.2);
+  assert.ok(Math.max(...seen.currents) > 0.14);
+  assert.ok(Math.max(...seen.dust) > 0.4, `brightest mote ${Math.max(...seen.dust)}`);
+});
+
+test("multiMonitorThemes - patronusMist hugs the active edges and keeps the center clear", () => {
+  const screens = [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160]];
+  const modes = { bottom: ["bottom"], top: ["top"], both: ["top", "bottom"], sides: ["left", "right"] };
+  for (const [width, height] of screens) {
+    const scale = Math.max(0.8, Math.min(1.4, Math.sqrt(Math.min(width, height) / 1080)));
+    for (const [edgeMode, edges] of Object.entries(modes)) {
+      loadTheme("patronusMist.js");
+      const settings = { edgeMode, glowStrength: "strong", density: "high" };
+      let time = runMistFrames(mistKickFrames(150, 0.9), 0, settings, "quality", { width, height });
+      for (let frame = 0; frame < 3; frame++) {
+        const ctx = createMistContext();
+        drawMist(ctx, { time: (time += 1 / 60), smoothedLevel: 0.9, audioBands: { bass: 0.9, mids: 0.9, highs: 0.9 }, settings, width, height });
+        const depths = mistWashDepths(ctx, width, height);
+        assert.deepStrictEqual(Object.keys(depths).sort(), [...edges].sort(), `${width}x${height} ${edgeMode}`);
+
+        // Mist rises at most 145 px (at 1080p scale) and leaves the central 76% clear.
+        const cross = edges[0] === "left" || edges[0] === "right" ? width : height;
+        const total = edges.reduce((sum, edge) => sum + depths[edge], 0);
+        for (const edge of edges) {
+          assert.ok(depths[edge] <= 145 * scale + 1e-9, `${edge} depth ${depths[edge]}`);
+        }
+        assert.ok(total / cross <= 0.24 + 1e-9, `${width}x${height} ${edgeMode}: ${(total / cross).toFixed(3)} of the screen used`);
+        if (width === 1920) assert.ok(depths[edges[0]] > 125, `loud mist breathes in: ${depths[edges[0]]}`);
+
+        // Every wash, cloud, current, wisp and mote stays inside an active edge band.
+        for (const op of ctx.ops) {
+          for (const [x, y, pad] of mistExtent(op)) {
+            const inside = edges.some((edge) => mistEdgeDistance(edge, x, y, width, height) + pad <= depths[edge] + 1e-6);
+            assert.ok(inside, `${width}x${height} ${edgeMode}: ${op.type} at ${x.toFixed(1)},${y.toFixed(1)} outside the mist`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("multiMonitorThemes - patronusMist edgeMode and suppressedEdges match multi-monitor layouts", () => {
+  const edgesFor = (settings) => Object.keys(mistWashDepths(mistFrameAt(settings, { frames: 30 }))).sort();
+
+  assert.deepStrictEqual(edgesFor({}), ["bottom"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "unknown" }), ["bottom"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "top" }), ["top"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "both" }), ["bottom", "top"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "sides" }), ["left", "right"]);
+
+  // Vertical stack: the seam between displays is suppressed.
+  assert.deepStrictEqual(edgesFor({ edgeMode: "both", suppressedEdges: { bottom: true } }), ["top"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "both", suppressedEdges: { top: true } }), ["bottom"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "both", suppressedEdges: { top: true, bottom: true } }), []);
+  assert.strictEqual(mistFrameAt({ suppressedEdges: { bottom: true } }, { frames: 30 }).ops.length, 0);
+  assert.strictEqual(mistFrameAt({ edgeMode: "top", suppressedEdges: { top: true } }, { frames: 30 }).ops.length, 0);
+  // Side seams never hide top/bottom mist.
+  assert.deepStrictEqual(edgesFor({ edgeMode: "both", suppressedEdges: { left: true, right: true } }), ["bottom", "top"]);
+
+  // Sides: a single side seam is skipped; the center display of three keeps both sides.
+  assert.deepStrictEqual(edgesFor({ edgeMode: "sides", suppressedEdges: { left: true } }), ["right"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "sides", suppressedEdges: { right: true } }), ["left"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "sides", suppressedEdges: { left: true, right: true } }), ["left", "right"]);
+  assert.deepStrictEqual(edgesFor({ edgeMode: "sides", suppressedEdges: { top: true, bottom: true } }), ["left", "right"]);
+
+  // Nothing at all is drawn against a suppressed seam.
+  const leftSeam = mistFrameAt({ edgeMode: "sides", suppressedEdges: { left: true } }, { frames: 120 });
+  assert.ok(leftSeam.ops.length > 0);
+  assert.ok(leftSeam.ops.every((op) => mistExtent(op).every(([x]) => x > 1920 / 2)), "no mist on the left seam");
+
+  // A single sided screen uses the full 15% cap; opposite edges share a 12% cap each.
+  const portraitBottom = mistWashDepths(mistFrameAt({}, { width: 1920, height: 600, level: 0.9 }), 1920, 600);
+  const portraitBoth = mistWashDepths(mistFrameAt({ edgeMode: "both" }, { width: 1920, height: 600, level: 0.9 }), 1920, 600);
+  assert.ok(Math.abs(portraitBottom.bottom - 600 * 0.15) < 1e-6, `bottom ${portraitBottom.bottom}`);
+  assert.ok(Math.abs(portraitBoth.bottom - 600 * 0.12) < 1e-6 && Math.abs(portraitBoth.top - 600 * 0.12) < 1e-6);
+});
+
+test("multiMonitorThemes - patronusMist isMirrored flips the mist horizontally", () => {
+  for (const edgeMode of ["bottom", "both", "sides"]) {
+    const plain = mistFrameAt({ edgeMode }, { frames: 150 });
+    const mirrored = mistFrameAt({ edgeMode, isMirrored: true }, { frames: 150 });
+    assert.strictEqual(mirrored.ops.length, plain.ops.length, edgeMode);
+    let maxError = 0;
+    plain.ops.forEach((op, i) => {
+      const other = mirrored.ops[i];
+      assert.strictEqual(other.type, op.type);
+      assert.ok(Math.abs(other.globalAlpha - op.globalAlpha) < 1e-9);
+      if (op.type === "stroke") {
+        assert.strictEqual(other.lineWidth, op.lineWidth);
+        op.path.forEach((point, j) => {
+          maxError = Math.max(maxError, Math.abs(other.path[j].x - (1920 - point.x)), Math.abs(other.path[j].y - point.y));
+        });
+      } else {
+        const a = mistBox(op);
+        const b = mistBox(other);
+        maxError = Math.max(maxError, Math.abs(b.x0 - (1920 - a.x1)), Math.abs(b.x1 - (1920 - a.x0)), Math.abs(b.y0 - a.y0), Math.abs(b.y1 - a.y1));
+      }
+    });
+    assert.ok(maxError < 1e-6, `${edgeMode}: max mirror error ${maxError}`);
+  }
+
+  // Mirroring maps a suppressed seam in screen space: a mirrored display with
+  // its left seam suppressed keeps the right-side mist.
+  const mirroredSeam = mistFrameAt({ edgeMode: "sides", isMirrored: true, suppressedEdges: { left: true } }, { frames: 60 });
+  assert.deepStrictEqual(Object.keys(mistWashDepths(mirroredSeam)), ["right"]);
+});
+
+test("multiMonitorThemes - patronusMist panoramic xOffset flows seamlessly across displays", () => {
+  const frames = mistKickFrames(150);
+  const currentsAt = (settings) => {
+    loadTheme("patronusMist.js");
+    const time = runMistFrames(frames, 0, settings);
+    const ctx = createMistContext();
+    drawMist(ctx, { time: time + 1 / 60, smoothedLevel: 0.6, audioBands: { bass: 0.25, mids: 0.6, highs: 0.15 }, settings });
+    const passes = mistPasses(ctx);
+    return [...passes.currents, ...passes.wisps];
+  };
+
+  // Two displays side by side: the right edge of the left display meets the
+  // left edge of the right display at the same mist height.
+  const left = currentsAt({ panoramic: { xOffset: 0 } });
+  const right = currentsAt({ panoramic: { xOffset: 1920 } });
+  assert.strictEqual(left.length, right.length);
+  left.forEach((stroke, i) => {
+    const last = stroke.path[stroke.path.length - 1];
+    const first = right[i].path[0];
+    assert.strictEqual(last.x, 1920);
+    assert.strictEqual(first.x, 0);
+    assert.ok(Math.abs(last.y - first.y) < 1e-9, `stroke ${i}: ${last.y} vs ${first.y}`);
+  });
+  // The seam is not a coincidence: the shapes themselves differ between displays.
+  assert.ok(Math.abs(left[0].path[40].y - right[0].path[40].y) > 0.5);
+
+  // An offset is a pure phase shift: 480 px (40 samples) later along the span.
+  const base = currentsAt({ panoramic: { xOffset: 0 } });
+  const shifted = currentsAt({ panoramic: { xOffset: 480 } });
+  base.forEach((stroke, i) => {
+    for (let k = 0; k + 40 < stroke.path.length; k += 7) {
+      assert.ok(Math.abs(shifted[i].path[k].y - stroke.path[k + 40].y) < 1e-9);
+    }
+  });
+  // A legacy top-level xOffset works too; no offset equals offset 0.
+  const legacy = currentsAt({ xOffset: 480 });
+  assert.ok(legacy.every((stroke, i) => stroke.path.every((p, k) => Math.abs(p.y - shifted[i].path[k].y) < 1e-9)));
+  const none = currentsAt({});
+  assert.ok(none.every((stroke, i) => stroke.path.every((p, k) => Math.abs(p.y - base[i].path[k].y) < 1e-9)));
+
+  // Mirrored + panoramic follows shared.js: sample = width - x + xOffset.
+  const mirrored = currentsAt({ isMirrored: true, panoramic: { xOffset: 480 } });
+  mirrored.forEach((stroke, i) => {
+    for (let k = 0; k + 40 < stroke.path.length; k += 7) {
+      assert.ok(Math.abs(stroke.path[k].x - (1920 - shifted[i].path[k].x)) < 1e-9);
+      assert.ok(Math.abs(stroke.path[k].y - shifted[i].path[k].y) < 1e-9);
+    }
+  });
+});
+
+test("multiMonitorThemes - patronusMist bass kicks swell a calm pearlescent shield bloom", () => {
+  loadTheme("patronusMist.js");
+  const snapshot = () => window.ParalinePatronusMist.getMistSnapshot();
+  const quiet = { bass: 0.2, mids: 0.2, highs: 0.05 };
+  let time = runMistFrames(steadyCrystalFrames(120, 0.2, quiet));
+  assert.strictEqual(snapshot().bloom, 0, "steady bass never blooms");
+
+  const measure = () => {
+    const ctx = createMistContext();
+    drawMist(ctx, { time: (time += 1 / 60), smoothedLevel: 0.2, audioBands: quiet });
+    const passes = mistPasses(ctx);
+    return {
+      wisp: Math.max(...passes.wisps.map((s) => s.globalAlpha)),
+      current: Math.max(...passes.currents.map((s) => s.globalAlpha)),
+      currentWidth: Math.max(...passes.currents.map((s) => s.lineWidth)),
+      wash: passes.washes[0].globalAlpha,
+      depth: mistWashDepths(ctx).bottom,
+      wispColor: passes.wisps[0].strokeStyle
+    };
+  };
+  const before = measure();
+
+  // Kick: bass jumps while the overall level stays put. The bloom swells over
+  // several frames and exhales slowly: luminous breathing, no strobe.
+  const kick = [0.45, 0.7, 0.75].map((bass) => ({ level: 0.2, bands: { bass, mids: 0.2, highs: 0.05 } }));
+  const trace = [];
+  for (const frame of [...kick, ...steadyCrystalFrames(150, 0.2, quiet)]) {
+    time = runMistFrames([frame], time);
+    trace.push(snapshot().bloom);
+  }
+  const peak = Math.max(...trace);
+  const peakFrame = trace.indexOf(peak);
+  const steps = trace.slice(1).map((value, i) => Math.abs(value - trace[i]));
+  assert.ok(peak > 0.55, `bloom peak ${peak}`);
+  assert.ok(trace[0] < peak * 0.25, "no instant flash on the first frame");
+  assert.ok(peakFrame >= 8 && peakFrame <= 30, `peak after ${peakFrame} frames`);
+  assert.ok(Math.max(...steps) < 0.15, `largest frame-to-frame step ${Math.max(...steps)}`);
+  assert.ok(trace[peakFrame + 30] > peak * 0.3, "the glow lingers half a second later");
+  assert.ok(trace[trace.length - 1] < 0.1, "settles within 2.5 s");
+
+  // At the peak the shield glows through wisps, currents and the wash.
+  loadTheme("patronusMist.js");
+  time = runMistFrames(steadyCrystalFrames(120, 0.2, quiet));
+  time = runMistFrames([...kick, ...steadyCrystalFrames(peakFrame - 2, 0.2, quiet)], time);
+  const bloomed = measure();
+  assert.ok(bloomed.wisp > before.wisp + 0.04, `wisp ${before.wisp} -> ${bloomed.wisp}`);
+  assert.ok(bloomed.current > before.current + 0.02, `current ${before.current} -> ${bloomed.current}`);
+  assert.ok(bloomed.currentWidth > before.currentWidth, "currents swell wider");
+  assert.ok(bloomed.wash > before.wash);
+  assert.ok(bloomed.depth > before.depth && bloomed.depth - before.depth < 12, `depth ${before.depth} -> ${bloomed.depth}`);
+  assert.notStrictEqual(bloomed.wispColor, before.wispColor, "wisps lift toward pearlescent white");
+});
+
+test("multiMonitorThemes - patronusMist mids and motion style drive the vapor drift", () => {
+  const driftAfter = (bands, settings = {}) => {
+    loadTheme("patronusMist.js");
+    const time = runMistFrames(constantMistFrames(120, 0.3, bands), 0, settings);
+    const first = createMistContext();
+    drawMist(first, { time: time + 1 / 60, smoothedLevel: 0.3, audioBands: bands, settings });
+    const second = createMistContext();
+    drawMist(second, { time: time + 2 / 60, smoothedLevel: 0.3, audioBands: bands, settings });
+    const a = mistPasses(first).currents[0].path;
+    const b = mistPasses(second).currents[0].path;
+    const motion = a.reduce((sum, p, i) => sum + Math.abs(b[i].y - p.y), 0) / a.length;
+    return { ...window.ParalinePatronusMist.getMistSnapshot(), motion };
+  };
+
+  // Vocals / strings (mids) speed up the curl at the same overall level.
+  const still = driftAfter({ bass: 0.3, mids: 0.05, highs: 0.3 });
+  const flowing = driftAfter({ bass: 0.3, mids: 0.8, highs: 0.3 });
+  assert.ok(flowing.flow > still.flow * 2, `flow ${still.flow} -> ${flowing.flow}`);
+  assert.ok(flowing.phase > still.phase * 2);
+  assert.ok(flowing.drift > still.drift * 2);
+  assert.ok(flowing.motion > still.motion * 1.5, `ribbon motion ${still.motion} -> ${flowing.motion}`);
+
+  // Motion style presets and the Movement Speed slider (30 = balanced).
+  const bands = { bass: 0.3, mids: 0.3, highs: 0.3 };
+  const phaseFor = (settings) => driftAfter(bands, settings).phase;
+  const calm = phaseFor({ motionStyle: "calm" });
+  const balanced = phaseFor({ motionStyle: "balanced" });
+  const energetic = phaseFor({ motionStyle: "energetic" });
+  assert.ok(calm < balanced && balanced < energetic, `${calm} ${balanced} ${energetic}`);
+  assert.ok(Math.abs(phaseFor({ motionStyle: "custom", customSpeed: 30 }) - balanced) < 1e-9);
+  assert.ok(phaseFor({ motionStyle: "custom", customSpeed: 90 }) > energetic);
+  assert.ok(phaseFor({ motionStyle: "custom", customSpeed: 5 }) < calm);
+});
+
+test("multiMonitorThemes - patronusMist highs ignite silver stardust in the currents", () => {
+  loadTheme("patronusMist.js");
+  const snapshot = () => window.ParalinePatronusMist.getMistSnapshot();
+  const dark = { bass: 0.3, mids: 0.3, highs: 0.1 };
+  let time = runMistFrames(steadyCrystalFrames(120, 0.3, dark));
+  assert.strictEqual(snapshot().ignited, 0, "no ignited motes without treble transients");
+  const dustBefore = createMistContext();
+  drawMist(dustBefore, { time: (time += 1 / 60), smoothedLevel: 0.3, audioBands: dark });
+  const before = mistPasses(dustBefore);
+  assert.strictEqual(before.halos.length, 0);
+  const moteCount = (passes) => passes.dust.reduce((sum, op) => sum + op.path.filter((p) => p.kind === "arc").length, 0);
+
+  // A hi-hat transient: sparkle flashes and a burst of motes ignites.
+  time = runMistFrames([{ level: 0.3, bands: { bass: 0.3, mids: 0.3, highs: 0.45 } }], time);
+  const lit = snapshot();
+  assert.ok(lit.sparkle > 0.5, `sparkle ${lit.sparkle}`);
+  assert.ok(lit.ignited >= 5, `ignited ${lit.ignited}`);
+  time = runMistFrames(steadyCrystalFrames(8, 0.3, dark), time);
+  const dustAfter = createMistContext();
+  drawMist(dustAfter, { time: (time += 1 / 60), smoothedLevel: 0.3, audioBands: dark });
+  const after = mistPasses(dustAfter);
+  assert.ok(moteCount(after) >= moteCount(before) + 4, `motes ${moteCount(before)} -> ${moteCount(after)}`);
+  assert.ok(Math.max(...after.dust.map((f) => f.globalAlpha)) > Math.max(0, ...before.dust.map((f) => f.globalAlpha)) + 0.1);
+  assert.ok(after.halos.length > 0, "ignited motes glow with a soft halo in quality mode");
+  assert.ok(after.dust.every((f) => f.fillStyle === MIST_DUST_CORE));
+
+  // Ignited dust drifts inward and fades out before the mist boundary.
+  time = runMistFrames(steadyCrystalFrames(20, 0.3, dark), time);
+  assert.ok(snapshot().sparkle < 0.15);
+  time = runMistFrames(steadyCrystalFrames(360, 0.3, dark), time);
+  assert.strictEqual(snapshot().ignited, 0, "the burst has drifted away");
+
+  // Steady bright treble keeps more ambient stardust in the air than dark mixes.
+  const ambient = (highs) => {
+    loadTheme("patronusMist.js");
+    runMistFrames(constantMistFrames(300, 0.4, { bass: 0.4, mids: 0.4, highs }));
+    return window.ParalinePatronusMist.getMistSnapshot().motes;
+  };
+  assert.ok(ambient(0.8) > ambient(0) * 1.4, `motes ${ambient(0)} -> ${ambient(0.8)}`);
+});
+
+test("multiMonitorThemes - patronusMist breathes inward with the music and settles calmly", () => {
+  loadTheme("patronusMist.js");
+  const snapshot = () => window.ParalinePatronusMist.getMistSnapshot();
+  const silent = { bass: 0, mids: 0, highs: 0 };
+  const loud = { bass: 0.7, mids: 0.7, highs: 0.7 };
+  const frame = (level, bands) => {
+    const ctx = createMistContext();
+    drawMist(ctx, { time: (time += 1 / 60), smoothedLevel: level, audioBands: bands });
+    return ctx;
+  };
+
+  // Silence: a quiet 60 px perimeter mist that never disappears.
+  let time = runMistFrames(constantMistFrames(120, 0, silent));
+  const quiet = frame(0, silent);
+  const quietDepth = mistWashDepths(quiet).bottom;
+  assert.ok(Math.abs(quietDepth - 60) < 1e-6, `quiet depth ${quietDepth}`);
+  const quietPasses = mistPasses(quiet);
+  assert.ok(quietPasses.washes[0].globalAlpha >= 0.03 && quietPasses.puffs.length > 0 && quietPasses.wisps.length > 0);
+
+  // Music: the veil fills in and deepens over about a second.
+  time = runMistFrames(constantMistFrames(30, 0.7, loud), time);
+  const halfSecond = snapshot().breath;
+  time = runMistFrames(constantMistFrames(120, 0.7, loud), time);
+  const full = frame(0.7, loud);
+  const fullDepth = mistWashDepths(full).bottom;
+  assert.ok(halfSecond > 0.4 && halfSecond < snapshot().breath, `breath ${halfSecond} -> ${snapshot().breath}`);
+  assert.ok(fullDepth > 130 && fullDepth <= 145, `loud depth ${fullDepth}`);
+  assert.ok(mistPasses(full).washes[0].globalAlpha > quietPasses.washes[0].globalAlpha * 1.4);
+  assert.ok(mistPasses(full).puffs.length >= quietPasses.puffs.length);
+
+  // Silence again: no snap, a slow exhale back to the perimeter.
+  const steps = [];
+  let previous = fullDepth;
+  for (let i = 0; i < 30; i++) {
+    const depth = mistWashDepths(frame(0, silent)).bottom;
+    steps.push(previous - depth);
+    previous = depth;
+  }
+  assert.ok(previous > 110, `after 0.5 s of silence the mist is still ${previous} px`);
+  assert.ok(Math.max(...steps) < 1.5, `largest per-frame retreat ${Math.max(...steps)} px`);
+  time = runMistFrames(constantMistFrames(600, 0, silent), time);
+  assert.ok(mistWashDepths(frame(0, silent)).bottom < 62);
+});
+
+test("multiMonitorThemes - patronusMist palettes and custom colors stay ethereal", () => {
+  const puffStops = (settings) => {
+    const ctx = mistFrameAt(settings, { frames: 10 });
+    return mistPasses(ctx).puffs[0].fillStyle.stops.map(([, color]) => color);
+  };
+  const { getPatronusPalette } = window.ParalinePatronusMist;
+  assert.deepStrictEqual(getPatronusPalette({}), [[248, 251, 255], [186, 230, 253], [96, 165, 250]]);
+  assert.deepStrictEqual(getPatronusPalette({ colorStyle: "unknown" }), getPatronusPalette({}));
+  assert.deepStrictEqual(getPatronusPalette({ colorStyle: "iceBlue" }), [[236, 254, 255], [103, 232, 249], [59, 130, 246]]);
+  assert.deepStrictEqual(getPatronusPalette({ colorStyle: "moonlight" }), [[254, 252, 232], [226, 232, 240], [147, 197, 253]]);
+  assert.deepStrictEqual(getPatronusPalette({ colorStyle: "twilight" }), [[245, 243, 255], [196, 181, 253], [99, 102, 241]]);
+
+  // Clouds: silver-white core into pale mist, fading to nothing.
+  assert.deepStrictEqual(puffStops({}), ["rgba(248, 251, 255, 1)", "rgba(186, 230, 253, 0.55)", "rgba(186, 230, 253, 0)"]);
+  assert.deepStrictEqual(puffStops({ colorStyle: "twilight" })[0], "rgba(245, 243, 255, 1)");
+
+  // Custom: colors are lifted toward silver-white (core 45%, mist 25%, deep 10%).
+  const silverWhite = [248, 251, 255];
+  const lift = (hex, t) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return c.map((v, i) => Math.round(v + (silverWhite[i] - v) * t));
+  };
+  const loud = ["#ff0000", "#00ff00", "#0000ff"];
+  const custom = getPatronusPalette({ colorStyle: "custom", customColors: loud });
+  assert.deepStrictEqual(custom, [lift(loud[0], 0.45), lift(loud[1], 0.25), lift(loud[2], 0.1)]);
+  assert.deepStrictEqual(custom[0], [252, 113, 115], "pure red becomes a soft rose-silver core");
+  assert.strictEqual(puffStops({ colorStyle: "custom", customColors: loud })[0], "rgba(252, 113, 115, 1)");
+  // Even black stays visible as a silvery mist.
+  const black = getPatronusPalette({ colorStyle: "custom", customColors: ["#000000", "#000000", "#000000"] });
+  assert.ok(black[0].every((v, i) => v >= Math.floor(silverWhite[i] * 0.45)));
+
+  // Invalid entries are dropped: two valid colors blend a middle stop, one
+  // fills the ramp, none falls back to silver.
+  assert.deepStrictEqual(
+    getPatronusPalette({ colorStyle: "custom", customColors: ["#ffffff", "lumos", "#0000ff"] }),
+    [lift("#ffffff", 0.45), lift("#8080ff", 0.25), lift("#0000ff", 0.1)]
+  );
+  assert.deepStrictEqual(
+    getPatronusPalette({ colorStyle: "custom", customColors: [42, "#22d3ee", null] }),
+    [lift("#22d3ee", 0.45), lift("#22d3ee", 0.25), lift("#22d3ee", 0.1)]
+  );
+  for (const customColors of [["nox", 7, null], "#ffffff", undefined, []]) {
+    assert.deepStrictEqual(getPatronusPalette({ colorStyle: "custom", customColors }), getPatronusPalette({}));
+  }
+
+  // Editing custom colors live updates the mist without reloading.
+  loadTheme("patronusMist.js");
+  const live = (customColors, time) => {
+    const ctx = createMistContext();
+    drawMist(ctx, { time, smoothedLevel: 0.4, settings: { colorStyle: "custom", customColors } });
+    return mistPasses(ctx).puffs[0].fillStyle.stops[0][1];
+  };
+  assert.strictEqual(live(["#ff0000", "#00ff00", "#0000ff"], 0.016), "rgba(252, 113, 115, 1)");
+  assert.strictEqual(live(["#ffffff", "#00ff00", "#0000ff"], 0.032), "rgba(252, 253, 255, 1)");
+});
+
+test("multiMonitorThemes - patronusMist freezes on pause and survives clock resets", () => {
+  loadTheme("patronusMist.js");
+  const snapshot = () => window.ParalinePatronusMist.getMistSnapshot();
+  let time = runMistFrames(mistKickFrames(100));
+  time = runMistFrames([{ level: 0.6, bands: { bass: 0.95, mids: 0.6, highs: 0.9 } }], time);
+
+  const first = createMistContext();
+  drawMist(first, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.95, mids: 0.6, highs: 0.9 } });
+  const frozen = snapshot();
+  assert.ok(frozen.bloom > 0 && frozen.motes > 0, "a bloom and stardust are in flight when playback pauses");
+
+  // Paused: the same timestamp repeats. Louder input must not move anything.
+  const alphas = (ctx) => ctx.ops.map((op) => op.globalAlpha);
+  for (let i = 0; i < 5; i++) {
+    const again = createMistContext();
+    drawMist(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+    assert.deepStrictEqual(again.drawn, first.drawn);
+    assert.deepStrictEqual(alphas(again), alphas(first));
+    assert.deepStrictEqual(snapshot(), frozen);
+  }
+  // A non-finite clock freezes too.
+  drawMist(createMistQuietContext(), { time: NaN, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+  assert.deepStrictEqual(snapshot(), frozen);
+
+  // Backward clock jump: one small step, no catch-up.
+  drawMist(createMistQuietContext(), { time: 0.5, smoothedLevel: 0.6, audioBands: { bass: 0.25, mids: 0.6, highs: 0.15 } });
+  const reset = snapshot();
+  assert.ok(Math.abs(reset.simTime - frozen.simTime - 1 / 60) < 1e-9, `step ${reset.simTime - frozen.simTime}`);
+  assert.ok(reset.phase - frozen.phase < 0.05, "drift advances by one frame only");
+
+  // Long stall: the forward jump is capped at 50 ms.
+  drawMist(createMistQuietContext(), { time: 30.5, smoothedLevel: 0.6, audioBands: { bass: 0.25, mids: 0.6, highs: 0.15 } });
+  assert.ok(Math.abs(snapshot().simTime - reset.simTime - 0.05) < 1e-9);
+});
+
+test("multiMonitorThemes - patronusMist dual-theme layer opacity scales every pass", () => {
+  const frames = [...mistKickFrames(90), { level: 0.6, bands: { bass: 0.95, mids: 0.6, highs: 0.9 } }];
+  const last = { bass: 0.25, mids: 0.6, highs: 0.15 };
+
+  loadTheme("patronusMist.js");
+  let time = runMistFrames(frames);
+  const direct = createMistContext();
+  drawMist(direct, { time: time + 1 / 60, smoothedLevel: 0.6, audioBands: last });
+
+  loadTheme("patronusMist.js");
+  time = runMistFrames(frames);
+  const target = createMistContext();
+  drawMist(createLayerProxy(target, 0.5), { time: time + 1 / 60, smoothedLevel: 0.6, audioBands: last });
+
+  // Wash, clouds, currents, wisps and stardust are all scaled, with no compounding.
+  const passes = mistPasses(direct);
+  for (const name of ["washes", "puffs", "currents", "wisps", "dust", "halos"]) {
+    assert.ok(passes[name].length > 0, `${name} included`);
+  }
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => {
+    assert.strictEqual(op.type, direct.ops[i].type);
+    assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`);
+  });
+  assert.ok(target.ops.every((op) => op.shadowBlur === 0));
+  assert.strictEqual(target.shadowBlur, 0);
+  assert.strictEqual(direct.globalAlpha, 1, "globalAlpha is reset before restore()");
+});
+
+test("multiMonitorThemes - patronusMist falls back to smoothedLevel for missing bands", () => {
+  const snapshot = () => window.ParalinePatronusMist.getMistSnapshot();
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+
+  // No bands at all: every band follows the overall level.
+  loadTheme("patronusMist.js");
+  runMistFrames(Array.from({ length: 90 }, () => ({ level: 0.5 })));
+  let s = snapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+
+  // Partial bands: only the missing ones fall back.
+  loadTheme("patronusMist.js");
+  runMistFrames(constantMistFrames(90, 0.2, { bass: 0.8 }));
+  s = snapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+
+  // Invalid values fall back; out-of-range values are clamped.
+  loadTheme("patronusMist.js");
+  runMistFrames(constantMistFrames(90, 0.35, { bass: NaN, mids: "0.9", highs: Infinity }));
+  s = snapshot();
+  assert.ok(near(s.bass, 0.35) && near(s.mids, 0.35) && near(s.highs, 0.35), JSON.stringify(s));
+  loadTheme("patronusMist.js");
+  runMistFrames(constantMistFrames(90, 0.35, { bass: 3, mids: 0.35, highs: -1 }));
+  s = snapshot();
+  assert.ok(near(s.bass, 1) && near(s.highs, 0), JSON.stringify(s));
+
+  // Level-only input (simulated audio / older helpers) still blooms on a kick
+  // and still draws every pass.
+  loadTheme("patronusMist.js");
+  let time = runMistFrames(steadyLevels(120, 0.2).map((level) => ({ level })));
+  assert.strictEqual(snapshot().bloom, 0);
+  time = runMistFrames(hitLevels(0.2, 0.8, 6, 6).map((level) => ({ level })), time);
+  assert.ok(snapshot().bloom > 0.2, `bloom ${snapshot().bloom}`);
+  const ctx = createMistContext();
+  drawMist(ctx, { time: time + 1 / 60, smoothedLevel: 0.3 });
+  const passes = mistPasses(ctx);
+  assert.ok(passes.washes.length && passes.puffs.length && passes.currents.length && passes.wisps.length);
+
+  // Sensitivity presets and the custom slider (30 = medium).
+  const { getPatronusMistAudioMultiplier } = window.ParalinePatronusMist;
+  assert.strictEqual(getPatronusMistAudioMultiplier({}), 3.0);
+  assert.strictEqual(getPatronusMistAudioMultiplier({ sensitivity: "low" }), 2.2);
+  assert.strictEqual(getPatronusMistAudioMultiplier({ sensitivity: "medium" }), 3.0);
+  assert.strictEqual(getPatronusMistAudioMultiplier({ sensitivity: "high" }), 4.2);
+  assert.ok(Math.abs(getPatronusMistAudioMultiplier({ sensitivity: "custom", customSensitivity: 30 }) - 3.0) < 1e-9);
+  assert.ok(Math.abs(getPatronusMistAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6.0) < 1e-9);
+  assert.ok(Math.abs(getPatronusMistAudioMultiplier({ sensitivity: "custom", customSensitivity: 1 }) - 0.15) < 1e-9);
+  assert.ok(Math.abs(getPatronusMistAudioMultiplier({ sensitivity: "custom", customSensitivity: 100 }) - 10) < 1e-9);
+  assert.strictEqual(getPatronusMistAudioMultiplier({ sensitivity: "custom" }), 3.0);
+});
+
+// --- Bloodlines ---
+
+function drawBlood(ctx, overrides = {}) {
+  window.ParalineBloodlines.drawBloodlines({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.3,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      colorStyle: "bloodline",
+      edgeMode: "bottom",
+      density: "medium",
+      motionStyle: "balanced",
+      sensitivity: "medium",
+      glowStrength: "medium",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      isMirrored: false,
+      panoramic: null,
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+// Feeds one frame per entry ({ level, bands }) at 60 FPS; returns the last time.
+function runBloodFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawBlood(createMistQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+function constantBloodFrames(count, level, bands = { bass: level, mids: level, highs: level }) {
+  return Array.from({ length: count }, () => ({ level, bands }));
+}
+
+// A beat-heavy track: bass kicks every half second, hi-hats between them.
+function bloodKickFrames(count, level = 0.65) {
+  return Array.from({ length: count }, (_, i) => {
+    const kick = i % 30 < 3;
+    const hat = i % 15 === 7;
+    return { level, bands: { bass: kick ? 0.9 : 0.25, mids: level, highs: hat ? 0.8 : 0.15 } };
+  });
+}
+
+function bloodMix(a, b, t) {
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(", ")})`;
+}
+
+// Pass colors for a [base, core, highlight] palette (see drawBloodlines).
+function bloodColors([base, core, highlight]) {
+  return {
+    astro: bloodMix(highlight, base, 0.4),
+    bed: bloodMix(base, highlight, 0.22),
+    halo: bloodMix(base, core, 0.6),
+    tail: bloodMix(base, core, 0.45),
+    head: bloodMix(core, base, 0.18),
+    crest: bloodMix(highlight, core, 0.15),
+    surge: bloodMix(core, highlight, 0.35),
+    spark: bloodMix(highlight, [255, 255, 255], 0.2)
+  };
+}
+const BLOOD_PALETTE = [[88, 12, 23], [190, 18, 60], [245, 158, 11]];
+
+function bloodPasses(ctx, palette = BLOOD_PALETTE) {
+  const colors = bloodColors(palette);
+  const strokes = ctx.ops.filter((op) => op.type === "stroke");
+  const fills = ctx.ops.filter((op) => op.type === "fill");
+  const surge = strokes.filter((op) => op.strokeStyle === colors.surge);
+  return {
+    colors,
+    aura: fills.filter((op) => op.fillStyle && typeof op.fillStyle === "object"),
+    haze: fills.filter((op) => op.fillStyle && op.fillStyle.kind === "linear"),
+    pools: fills.filter((op) => op.fillStyle && op.fillStyle.kind === "radial"),
+    astro: strokes.filter((op) => op.strokeStyle === colors.astro),
+    beds: strokes.filter((op) => op.strokeStyle === colors.bed),
+    halos: strokes.filter((op) => op.strokeStyle === colors.halo),
+    tails: strokes.filter((op) => op.strokeStyle === colors.tail),
+    heads: strokes.filter((op) => op.strokeStyle === colors.head),
+    crests: strokes.filter((op) => op.strokeStyle === colors.crest),
+    surgeHalos: surge.filter((op) => op.lineWidth > 3),
+    surgeCores: surge.filter((op) => op.lineWidth <= 3),
+    sparks: fills.filter((op) => op.fillStyle === colors.spark)
+  };
+}
+
+function bloodFrameAt(settings = {}, { frames = 150, level = 0.65, kicks = false, performanceMode = "quality", width = 1920, height = 1080 } = {}) {
+  loadTheme("bloodlines.js");
+  const input = kicks ? bloodKickFrames(frames, level) : constantBloodFrames(frames, level);
+  const time = runBloodFrames(input, 0, settings, performanceMode, { width, height });
+  const ctx = createMistContext();
+  const last = input[input.length - 1];
+  drawBlood(ctx, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands, settings, performanceMode, width, height });
+  return ctx;
+}
+
+function bloodPolylineLength(op) {
+  let total = 0;
+  for (let i = 1; i < op.path.length; i++) {
+    if (op.path[i].kind === "line") total += Math.hypot(op.path[i].x - op.path[i - 1].x, op.path[i].y - op.path[i - 1].y);
+  }
+  return total;
+}
+
+test("multiMonitorThemes - bloodlines draws four soft vector passes without shadowBlur", () => {
+  for (const edgeMode of ["bottom", "perimeter"]) {
+    const ctx = bloodFrameAt({ edgeMode }, { kicks: true, frames: 128 });
+    assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+    assert.strictEqual(ctx.globalAlpha, 1);
+    assert.strictEqual(ctx.shadowBlur, 0);
+
+    // Back to front: aura, astrolabe, channel beds, halos, liquid core, molten crest, sparks.
+    const p = bloodPasses(ctx);
+    const order = [p.aura, p.astro, p.beds, p.halos, [...p.tails, ...p.heads], p.crests, p.sparks];
+    order.forEach((ops, i) => assert.ok(ops.length > 0, `${edgeMode}: pass ${i} drawn`));
+    const idx = (ops) => ops.map((op) => ctx.ops.indexOf(op));
+    for (let i = 0; i < order.length - 1; i++) {
+      assert.ok(Math.max(...idx(order[i])) < Math.min(...idx(order[i + 1])), `${edgeMode}: pass ${i} before pass ${i + 1}`);
+    }
+    // Heartbeat halos sit with the halos, heartbeat cores with the liquid core.
+    assert.ok(p.surgeHalos.length > 0 && p.surgeCores.length > 0);
+    assert.ok(Math.max(...idx(p.surgeHalos)) < Math.min(...idx([...p.tails, ...p.heads])));
+    assert.ok(Math.min(...idx(p.surgeCores)) > Math.min(...idx(p.heads)) && Math.max(...idx(p.surgeCores)) < Math.min(...idx(p.crests)));
+    const known = Object.entries(p).filter(([name]) => !["colors", "haze", "pools"].includes(name)).reduce((sum, [, ops]) => sum + ops.length, 0);
+    assert.strictEqual(known, ctx.ops.length, "every op belongs to a pass");
+
+    // The molten filament rides only on each stream's leading crest.
+    const crestLength = p.crests.reduce((sum, op) => sum + bloodPolylineLength(op), 0);
+    const coreLength = [...p.tails, ...p.heads].reduce((sum, op) => sum + bloodPolylineLength(op), 0);
+    assert.ok(crestLength > 0 && crestLength < coreLength * 0.4, `crest ${crestLength.toFixed(0)} vs core ${coreLength.toFixed(0)}`);
+    // Gradients feather to transparent.
+    for (const op of p.aura) assert.ok(op.fillStyle.stops[op.fillStyle.stops.length - 1][1].endsWith(", 0)"));
+  }
+
+  // Mode budgets.
+  const budget = (performanceMode) => {
+    const ctx = bloodFrameAt({ edgeMode: "perimeter" }, { performanceMode, kicks: true, frames: 128 });
+    const p = bloodPasses(ctx);
+    const layout = window.ParalineBloodlines.getBloodlinesLayout({ edgeMode: "perimeter" }, 1920, 1080, performanceMode);
+    return { p, layout, ops: ctx.ops.length };
+  };
+  const quality = budget("quality");
+  const balanced = budget("balanced");
+  const performance = budget("performance");
+  // Channel network: tributaries in quality, fewer in balanced, compact primaries only in performance.
+  assert.ok(quality.layout.tributaries > balanced.layout.tributaries && balanced.layout.tributaries > 0);
+  assert.strictEqual(performance.layout.tributaries, 0);
+  assert.ok(performance.layout.primaries < quality.layout.primaries);
+  // Astrolabe: arcs + ticks in quality, arcs only in balanced, none in performance.
+  assert.strictEqual(quality.p.astro.length, 2);
+  assert.strictEqual(balanced.p.astro.length, 1);
+  assert.strictEqual(performance.p.astro.length, 0);
+  // Two halo passes per stream kind in quality and balanced, one in performance.
+  for (const [mode, passes] of [[quality, 2], [balanced, 2], [performance, 1]]) {
+    assert.strictEqual(mode.p.halos.length, passes * mode.p.heads.length);
+  }
+  assert.ok(performance.ops < quality.ops * 0.7, `ops ${performance.ops} vs ${quality.ops}`);
+});
+
+test("multiMonitorThemes - bloodlines stays velvety: every pass inside its ambient range", () => {
+  const ranges = {
+    aura: { alpha: [0.03, 0.14] },
+    astro: { alpha: [0.05, 0.14], width: [0.6, 0.9] },
+    beds: { alpha: [0.06, 0.16] },
+    halos: { alpha: [0.05, 0.15] },
+    surgeHalos: { alpha: [0.05, 0.15] },
+    tails: { alpha: [0, 0.75 * 0.6], width: [0.9, 1.9] },
+    heads: { alpha: [0.45, 0.75], width: [0.9, 1.9] },
+    surgeCores: { alpha: [0, 0.75], width: [0.9, 1.9] },
+    crests: { alpha: [0.22, 0.55], width: [0.5, 0.9] },
+    sparks: { alpha: [0.12, 0.75] }
+  };
+  const seen = {};
+  const radii = [];
+  for (const settings of [{}, { glowStrength: "soft" }, { glowStrength: "strong", density: "high" },
+    { glowStrength: "custom", customGlowStrength: 100, density: "custom", customGap: 2 }]) {
+    for (const performanceMode of ["quality", "balanced", "performance"]) {
+      loadTheme("bloodlines.js");
+      let time = 0;
+      bloodKickFrames(200, 0.8).forEach((frame, i) => {
+        time += 1 / 60;
+        const record = i % 5 === 0;
+        const ctx = record ? createMistContext() : createMistQuietContext();
+        drawBlood(ctx, { time, smoothedLevel: frame.level, audioBands: frame.bands, settings: { edgeMode: "perimeter", ...settings }, performanceMode });
+        if (!record) return;
+        const p = bloodPasses(ctx);
+        for (const [name, range] of Object.entries(ranges)) {
+          for (const op of p[name]) {
+            assert.ok(op.globalAlpha >= range.alpha[0] - 1e-9 && op.globalAlpha <= range.alpha[1] + 1e-9, `${name} alpha ${op.globalAlpha}`);
+            if (range.width) assert.ok(op.lineWidth >= range.width[0] - 1e-9 && op.lineWidth <= range.width[1] + 1e-9, `${name} width ${op.lineWidth}`);
+            (seen[name] = seen[name] || []).push(op.globalAlpha);
+          }
+        }
+        for (const op of p.sparks) radii.push(...op.path.filter((item) => item.kind === "arc").map((item) => item.r));
+      });
+    }
+  }
+  assert.ok(radii.length > 0 && Math.min(...radii) >= 1.0 - 1e-9 && Math.max(...radii) <= 2.4 + 1e-9, `spark radii ${Math.min(...radii)}-${Math.max(...radii)}`);
+  // The ranges are actually used: loud frames reach the rich end, soft ones the dim end.
+  assert.ok(Math.max(...seen.crests) > 0.45 && Math.min(...seen.crests) < 0.4);
+  assert.ok(Math.max(...seen.aura) > 0.1 && Math.max(...seen.sparks) > 0.4);
+});
+
+test("multiMonitorThemes - bloodlines keeps the central 70% clear and hugs edges and corners", () => {
+  const screens = [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160], [1280, 720], [800, 600]];
+  for (const [width, height] of screens) {
+    const scale = Math.max(0.55, Math.min(1.5, Math.min(width, height) / 1080));
+    for (const edgeMode of ["bottom", "sides", "perimeter"]) {
+      const ctx = bloodFrameAt({ edgeMode, glowStrength: "strong", density: "high" }, { kicks: true, frames: 128, level: 0.9, width, height });
+      assert.ok(ctx.ops.length > 20, `${width}x${height} ${edgeMode} draws`);
+      const box = { x0: width * 0.15, x1: width * 0.85, y0: height * 0.15, y1: height * 0.85 };
+      for (const op of ctx.ops) {
+        for (const [x, y, pad] of mistExtent(op)) {
+          const where = `${width}x${height} ${edgeMode}: ${op.type} at ${x.toFixed(1)},${y.toFixed(1)}`;
+          // Strokes are widened by half their width when checking the clear box.
+          const inBox = x + pad > box.x0 && x - pad < box.x1 && y + pad > box.y0 && y - pad < box.y1;
+          assert.ok(!inBox, `${where} inside the central 70%`);
+          // ~80 px along edges, up to ~175 px tucked into corners (at 1080p).
+          const dx = Math.min(x, width - x);
+          const dy = Math.min(y, height - y);
+          const alongEdge = Math.min(dx, dy) + pad <= 80 * scale + 1e-6;
+          const inCorner = Math.max(dx, dy) + pad <= 175 * scale + 1e-6;
+          assert.ok(alongEdge || inCorner, `${where} strays from the frame`);
+          // Edge modes: bottom stays on the bottom, sides on the sides.
+          if (edgeMode === "bottom") assert.ok(height - y <= 175 * scale + 1e-6, `${where} above the bottom band`);
+          if (edgeMode === "sides") assert.ok(dx <= 175 * scale + 1e-6, `${where} away from the sides`);
+        }
+      }
+    }
+  }
+});
+
+test("multiMonitorThemes - bloodlines channels are smooth cached Bezier curves with merging tributaries", () => {
+  loadTheme("bloodlines.js");
+  const { getBloodlinesLayout } = window.ParalineBloodlines;
+  const layout = getBloodlinesLayout({ edgeMode: "perimeter", density: "high" }, 1920, 1080, "quality");
+  assert.deepStrictEqual(layout, getBloodlinesLayout({ edgeMode: "perimeter", density: "high" }, 1920, 1080, "quality"), "deterministic");
+  assert.deepStrictEqual(layout.runs, [{ closed: true, length: layout.runs[0].length }]);
+  assert.ok(layout.primaries === 3 && layout.tributaries >= 8, `${layout.primaries} primaries, ${layout.tributaries} tributaries`);
+  assert.strictEqual(layout.forks, layout.tributaries * 2);
+
+  // No spikes or shards: consecutive segments never turn sharply.
+  let maxTurn = 0;
+  for (const channel of layout.channels) {
+    for (let i = 1; i < channel.xs.length - 1; i++) {
+      const a = Math.atan2(channel.ys[i] - channel.ys[i - 1], channel.xs[i] - channel.xs[i - 1]);
+      const b = Math.atan2(channel.ys[i + 1] - channel.ys[i], channel.xs[i + 1] - channel.xs[i]);
+      let turn = Math.abs(b - a);
+      if (turn > Math.PI) turn = Math.PI * 2 - turn;
+      maxTurn = Math.max(maxTurn, turn);
+    }
+    if (channel.closed) {
+      const last = channel.xs.length - 1;
+      assert.ok(Math.abs(channel.xs[0] - channel.xs[last]) < 1e-3 && Math.abs(channel.ys[0] - channel.ys[last]) < 1e-3, "closed loop");
+    }
+    // Flow phase is monotonic along every channel.
+    for (let i = 1; i < channel.phase.length; i++) assert.ok(channel.phase[i] >= channel.phase[i - 1]);
+  }
+  assert.ok(maxTurn < (15 * Math.PI) / 180, `sharpest turn ${(maxTurn * 180 / Math.PI).toFixed(1)} deg`);
+
+  // Tributaries fork off a primary channel, bulge gently inward and merge back onto it.
+  const parent = layout.channels.find((c) => c.kind === "primary" && c.closed && layout.channels.filter((o) => o.kind === "primary").indexOf(c) === 1);
+  const nearest = (x, y) => {
+    let best = Infinity;
+    for (let i = 0; i < parent.xs.length; i++) best = Math.min(best, Math.hypot(parent.xs[i] - x, parent.ys[i] - y));
+    return best;
+  };
+  for (const tributary of layout.channels.filter((c) => c.kind === "tributary")) {
+    const last = tributary.xs.length - 1;
+    assert.ok(nearest(tributary.xs[0], tributary.ys[0]) < 6, "forks off the parent");
+    assert.ok(nearest(tributary.xs[last], tributary.ys[last]) < 6, "merges back");
+    const mid = Math.floor(last / 2);
+    assert.ok(nearest(tributary.xs[mid], tributary.ys[mid]) > 10, "bulges away in between");
+  }
+
+  // Density and performance mode reshape the network.
+  const count = (settings, mode = "quality") => getBloodlinesLayout({ edgeMode: "perimeter", ...settings }, 1920, 1080, mode);
+  assert.ok(count({ density: "low" }).tributaries < count({ density: "medium" }).tributaries);
+  assert.ok(count({ density: "medium" }).tributaries < count({ density: "high" }).tributaries);
+  assert.ok(count({ density: "custom", customGap: 30 }).tributaries <= count({ density: "low" }).tributaries);
+  assert.deepStrictEqual(count({ density: "custom", customGap: 7 }).channels.length, count({ density: "medium" }).channels.length);
+  assert.ok(count({}, "performance").samples < count({}, "quality").samples * 0.6);
+
+  // The cached layout is reused frame to frame: the geometry stays identical.
+  const pathsAt = (time) => {
+    const ctx = createMistContext();
+    drawBlood(ctx, { time, smoothedLevel: 0.6, settings: { edgeMode: "perimeter" } });
+    return bloodPasses(ctx).beds[0].path;
+  };
+  assert.deepStrictEqual(pathsAt(0.016), pathsAt(0.032));
+});
+
+test("multiMonitorThemes - bloodlines edgeMode and suppressedEdges match multi-monitor layouts", () => {
+  loadTheme("bloodlines.js");
+  const { getBloodlinesLayout } = window.ParalineBloodlines;
+  const describe = (settings) => {
+    const layout = getBloodlinesLayout(settings, 1920, 1080, "quality");
+    return { edges: [...layout.edges].sort(), corners: layout.corners.map((c) => c.id).sort(), runs: layout.runs.length, layout };
+  };
+  const all = ["bottomLeft", "bottomRight", "topLeft", "topRight"];
+
+  assert.deepStrictEqual(describe({}).edges, ["bottom"]);
+  assert.deepStrictEqual(describe({}).corners, ["bottomLeft", "bottomRight"], "bottom channels sweep around both lower corners");
+  assert.deepStrictEqual(describe({ edgeMode: "unknown" }).edges, ["bottom"]);
+  assert.deepStrictEqual(describe({ edgeMode: "sides" }), { ...describe({ edgeMode: "sides" }), edges: ["left", "right"], corners: all, runs: 2 });
+  const perimeter = describe({ edgeMode: "perimeter" });
+  assert.deepStrictEqual([perimeter.edges, perimeter.corners, perimeter.runs], [["bottom", "left", "right", "top"], all, 1]);
+
+  // Bottom seam suppressed (upper display of a stack): nothing to draw.
+  assert.deepStrictEqual(describe({ suppressedEdges: { bottom: true } }).edges, []);
+  assert.strictEqual(bloodFrameAt({ suppressedEdges: { bottom: true } }, { frames: 30 }).ops.length, 0);
+
+  // Right display of a pair: the left corner is skipped and the channels run
+  // flush past the seam so they continue onto the neighbouring display.
+  const rightOfPair = describe({ suppressedEdges: { left: true } });
+  assert.deepStrictEqual(rightOfPair.corners, ["bottomRight"]);
+  const lead = rightOfPair.layout.channels.find((c) => c.kind === "lead");
+  assert.ok(Math.min(...lead.xs) < 0, "runs flush past the left seam");
+
+  // Sides: a single side seam is skipped; the center display of three keeps both sides framed.
+  const leftSeam = describe({ edgeMode: "sides", suppressedEdges: { left: true } });
+  assert.deepStrictEqual([leftSeam.edges, leftSeam.corners], [["right"], ["bottomRight", "topRight"]]);
+  const centerSides = describe({ edgeMode: "sides", suppressedEdges: { left: true, right: true } });
+  assert.deepStrictEqual([centerSides.edges, centerSides.corners], [["left", "right"], all]);
+  const lowerSides = describe({ edgeMode: "sides", suppressedEdges: { top: true } });
+  assert.deepStrictEqual([lowerSides.edges, lowerSides.corners], [["left", "right"], ["bottomLeft", "bottomRight"]]);
+
+  // Perimeter on multi-monitor layouts.
+  const perimLeft = describe({ edgeMode: "perimeter", suppressedEdges: { left: true } });
+  assert.deepStrictEqual([perimLeft.edges, perimLeft.corners, perimLeft.runs], [["bottom", "right", "top"], ["bottomRight", "topRight"], 1]);
+  const perimCenter = describe({ edgeMode: "perimeter", suppressedEdges: { left: true, right: true } });
+  assert.deepStrictEqual([perimCenter.edges, perimCenter.corners, perimCenter.runs], [["bottom", "top"], all, 2], "center of three keeps its corners");
+  const perimMiddle = describe({ edgeMode: "perimeter", suppressedEdges: { top: true, bottom: true } });
+  assert.deepStrictEqual([perimMiddle.edges, perimMiddle.corners], [["left", "right"], all]);
+  const perimGrid = describe({ edgeMode: "perimeter", suppressedEdges: { left: true, top: true } });
+  assert.deepStrictEqual([perimGrid.edges, perimGrid.corners], [["bottom", "right"], ["bottomRight"]]);
+
+  // Drawn output: nothing at all sits against a suppressed seam.
+  const sidesLeftSeam = bloodFrameAt({ edgeMode: "sides", suppressedEdges: { left: true } }, { frames: 60 });
+  assert.ok(sidesLeftSeam.ops.length > 0);
+  assert.ok(sidesLeftSeam.ops.every((op) => mistExtent(op).every(([x]) => x > 1920 / 2)), "no channels on the left seam");
+  const center = bloodFrameAt({ edgeMode: "perimeter", suppressedEdges: { left: true, right: true } }, { frames: 60 });
+  for (const op of center.ops) {
+    for (const [x, y] of mistExtent(op)) {
+      const onSideMiddle = (x < 200 || x > 1720) && y > 300 && y < 780;
+      assert.ok(!onSideMiddle, `center display: ${op.type} along a side seam at ${x.toFixed(0)},${y.toFixed(0)}`);
+    }
+  }
+});
+
+test("multiMonitorThemes - bloodlines isMirrored flips geometry, flow direction and sparks", () => {
+  for (const edgeMode of ["bottom", "sides", "perimeter"]) {
+    const plain = bloodFrameAt({ edgeMode }, { kicks: true, frames: 128 });
+    const mirrored = bloodFrameAt({ edgeMode, isMirrored: true }, { kicks: true, frames: 128 });
+    assert.strictEqual(mirrored.ops.length, plain.ops.length, edgeMode);
+    let maxError = 0;
+    plain.ops.forEach((op, i) => {
+      const other = mirrored.ops[i];
+      assert.strictEqual(other.type, op.type);
+      assert.ok(Math.abs(other.globalAlpha - op.globalAlpha) < 1e-9);
+      if (op.type === "stroke") {
+        assert.strictEqual(other.path.length, op.path.length, `${edgeMode} op ${i}`);
+        op.path.forEach((point, j) => {
+          maxError = Math.max(maxError, Math.abs(other.path[j].x - (1920 - point.x)), Math.abs(other.path[j].y - point.y));
+        });
+      } else {
+        const a = mistBox(op);
+        const b = mistBox(other);
+        maxError = Math.max(maxError, Math.abs(b.x0 - (1920 - a.x1)), Math.abs(b.x1 - (1920 - a.x0)), Math.abs(b.y0 - a.y0), Math.abs(b.y1 - a.y1));
+      }
+    });
+    assert.ok(maxError < 1e-3, `${edgeMode}: max mirror error ${maxError}`);
+    assert.ok(bloodPasses(mirrored).sparks.length > 0, "sparks are mirrored too");
+  }
+
+  // Flow direction flips: along the bottom, liquid flows left-to-right
+  // normally and right-to-left when mirrored.
+  const { getBloodlinesLayout } = window.ParalineBloodlines;
+  const flowSign = (settings) => {
+    const lead = getBloodlinesLayout(settings, 1920, 1080, "quality").channels.find((c) => c.kind === "lead");
+    let sign = 0;
+    for (let i = 1; i < lead.xs.length; i++) {
+      if (lead.ys[i] > 1000 && lead.xs[i] > 400 && lead.xs[i] < 1500) sign += Math.sign((lead.xs[i] - lead.xs[i - 1]) * (lead.phase[i] - lead.phase[i - 1]));
+    }
+    return Math.sign(sign);
+  };
+  assert.strictEqual(flowSign({}), 1);
+  assert.strictEqual(flowSign({ isMirrored: true }), -1);
+
+  // Suppression is applied in screen space after mirroring.
+  const mirroredSeam = getBloodlinesLayout({ edgeMode: "sides", isMirrored: true, suppressedEdges: { left: true } }, 1920, 1080, "quality");
+  assert.deepStrictEqual([mirroredSeam.edges, mirroredSeam.corners.map((c) => c.id).sort()], [["right"], ["bottomRight", "topRight"]]);
+  assert.ok(mirroredSeam.channels.every((c) => c.xs.every((x) => x > 960)));
+});
+
+test("multiMonitorThemes - bloodlines panoramic xOffset lines channels and flow up across displays", () => {
+  loadTheme("bloodlines.js");
+  const { getBloodlinesLayout } = window.ParalineBloodlines;
+  const leftDisplay = getBloodlinesLayout({ suppressedEdges: { right: true }, panoramic: { xOffset: 0 } }, 1920, 1080, "quality");
+  const rightDisplay = getBloodlinesLayout({ suppressedEdges: { left: true }, panoramic: { xOffset: 1920 } }, 1920, 1080, "quality");
+  const primaries = (layout) => layout.channels.filter((c) => c.kind !== "tributary");
+  const sampleAt = (channel, x) => {
+    for (let i = 1; i < channel.xs.length; i++) {
+      const x0 = channel.xs[i - 1];
+      const x1 = channel.xs[i];
+      if ((x0 - x) * (x1 - x) <= 0 && x0 !== x1) {
+        const t = (x - x0) / (x1 - x0);
+        return { y: channel.ys[i - 1] + (channel.ys[i] - channel.ys[i - 1]) * t, phase: channel.phase[i - 1] + (channel.phase[i] - channel.phase[i - 1]) * t };
+      }
+    }
+    return null;
+  };
+  primaries(leftDisplay).forEach((channel, index) => {
+    const twin = primaries(rightDisplay)[index];
+    // Both displays draw the overlap just around the seam at the same height and flow phase.
+    for (const globalX of [1900, 1910, 1920, 1930, 1940]) {
+      const a = sampleAt(channel, globalX);
+      const b = sampleAt(twin, globalX - 1920);
+      assert.ok(a && b, `channel ${index} covers x=${globalX} on both displays`);
+      assert.ok(Math.abs(a.y - b.y) < 0.5, `channel ${index} at ${globalX}: ${a.y} vs ${b.y}`);
+      assert.ok(Math.abs(a.phase - b.phase) < 0.5, `phase at ${globalX}: ${a.phase} vs ${b.phase}`);
+      // Flow phase along the bottom is the panoramic x coordinate.
+      assert.ok(Math.abs(a.phase - globalX) < 0.5);
+    }
+  });
+
+  // Drawn streams match across the seam: in the overlap both displays cover
+  // the same global x with the same liquid (tail / head, per stream subpath).
+  const streamIntervals = (settings, frameCount) => {
+    loadTheme("bloodlines.js");
+    const time = runBloodFrames(constantBloodFrames(frameCount, 0.6), 0, settings);
+    const ctx = createMistContext();
+    drawBlood(ctx, { time: time + 1 / 60, smoothedLevel: 0.6, settings });
+    const p = bloodPasses(ctx);
+    const intervals = [];
+    for (const op of [...p.tails, ...p.heads]) {
+      let current = null;
+      for (const item of op.path) {
+        if (item.kind === "move") {
+          current = { style: op.strokeStyle, x0: Infinity, x1: -Infinity };
+          intervals.push(current);
+        }
+        const gx = item.x + settings.panoramic.xOffset;
+        current.x0 = Math.min(current.x0, gx);
+        current.x1 = Math.max(current.x1, gx);
+      }
+    }
+    return intervals;
+  };
+  let checked = 0;
+  for (const frameCount of [60, 75, 90, 105, 120, 135]) {
+    const left = streamIntervals({ suppressedEdges: { right: true }, panoramic: { xOffset: 0 } }, frameCount);
+    const right = streamIntervals({ suppressedEdges: { left: true }, panoramic: { xOffset: 1920 } }, frameCount);
+    for (let gx = 1898; gx <= 1942; gx += 4) {
+      const nearEnd = [...left, ...right].some((iv) => Math.abs(iv.x0 - gx) < 1.5 || Math.abs(iv.x1 - gx) < 1.5);
+      if (nearEnd) continue;
+      const covered = (intervals) => [...new Set(intervals.filter((iv) => iv.x0 <= gx && iv.x1 >= gx).map((iv) => iv.style))].sort();
+      assert.deepStrictEqual(covered(right), covered(left), `frame ${frameCount}, global x ${gx}`);
+      if (covered(left).length) checked += 1;
+    }
+  }
+  assert.ok(checked >= 10, `liquid crossed the seam in ${checked} samples`);
+
+  // xOffset shifts the channel undulation like a phase: a display at offset
+  // 600 has the shape the offset-0 display has 600 px later.
+  const base = getBloodlinesLayout({ suppressedEdges: { left: true, right: true }, edgeMode: "bottom", panoramic: { xOffset: 0 } }, 3840, 1080, "quality");
+  const shifted = getBloodlinesLayout({ suppressedEdges: { left: true, right: true }, edgeMode: "bottom", panoramic: { xOffset: 600 } }, 1920, 1080, "quality");
+  const lead = (layout) => layout.channels.find((c) => c.kind === "lead");
+  for (const x of [300, 700, 1100, 1500]) {
+    assert.ok(Math.abs(sampleAt(lead(shifted), x).y - sampleAt(lead(base), x + 600).y) < 0.5, `shape at ${x}`);
+  }
+});
+
+test("multiMonitorThemes - bloodlines bass kicks send a velvet heartbeat surge through the channels", () => {
+  loadTheme("bloodlines.js");
+  const snapshot = () => window.ParalineBloodlines.getBloodlinesSnapshot();
+  const quiet = { bass: 0.2, mids: 0.2, highs: 0.05 };
+  let time = runBloodFrames(steadyCrystalFrames(120, 0.2, quiet));
+  assert.strictEqual(snapshot().surges.length, 0, "steady bass launches no heartbeat");
+  assert.strictEqual(snapshot().bloom, 0);
+  const measure = () => {
+    const ctx = createMistContext();
+    drawBlood(ctx, { time: (time += 1 / 60), smoothedLevel: 0.2, audioBands: quiet });
+    return bloodPasses(ctx);
+  };
+  const before = measure();
+  assert.strictEqual(before.surgeCores.length, 0);
+
+  // Kick: bass jumps while the overall level stays put.
+  const kick = [0.45, 0.7, 0.75].map((bass) => ({ level: 0.2, bands: { bass, mids: 0.2, highs: 0.05 } }));
+  const trace = [];
+  for (const frame of kick) {
+    time = runBloodFrames([frame], time);
+    trace.push(snapshot().bloom);
+  }
+  assert.strictEqual(snapshot().surges.length, 1, "one heartbeat per kick");
+  const early = measure();
+  for (let i = 0; i < 30; i++) {
+    time = runBloodFrames(steadyCrystalFrames(1, 0.2, quiet), time);
+    trace.push(snapshot().bloom);
+  }
+  const later = measure();
+
+  // The surge races outward from the bottom center toward both corners.
+  const spread = (p) => Math.max(...p.surgeCores.flatMap((op) => op.path.map((item) => Math.abs(item.x - 960))));
+  assert.ok(early.surgeCores.length > 0 && later.surgeCores.length > 0);
+  assert.ok(spread(later) > spread(early) + 200, `surge front ${spread(early).toFixed(0)} -> ${spread(later).toFixed(0)} px from center`);
+  const progress = snapshot().surges[0].progress;
+  assert.ok(progress > 0.3 && progress < 0.45, `progress ${progress}`);
+
+  // Calm attack and smooth decay: luminous breathing, never a strobe.
+  const peak = Math.max(...trace);
+  const steps = trace.slice(1).map((value, i) => Math.abs(value - trace[i]));
+  assert.ok(peak > 0.5, `bloom peak ${peak}`);
+  assert.ok(trace[0] < peak * 0.3, "no instant flash");
+  assert.ok(Math.max(...steps) < 0.15, `largest step ${Math.max(...steps)}`);
+  assert.ok(Math.max(...early.aura.map((op) => op.globalAlpha)) > Math.max(...before.aura.map((op) => op.globalAlpha)), "edge glow blooms");
+  assert.ok(Math.max(...early.halos.map((op) => op.globalAlpha)) > Math.max(...before.halos.map((op) => op.globalAlpha)));
+
+  // The heartbeat reaches the ends and settles within ~2.5 s.
+  time = runBloodFrames(steadyCrystalFrames(120, 0.2, quiet), time);
+  assert.strictEqual(snapshot().surges.length, 0);
+  assert.ok(snapshot().bloom < 0.1, `bloom ${snapshot().bloom}`);
+
+  // Rapid kicks overlap, capped at three heartbeats in flight.
+  const bar = [...kick, ...constantBloodFrames(12, 0.2, quiet)];
+  let maxInFlight = 0;
+  for (let i = 0; i < 8; i++) {
+    time = runBloodFrames(bar, time);
+    maxInFlight = Math.max(maxInFlight, snapshot().surges.length);
+  }
+  assert.strictEqual(maxInFlight, 3);
+});
+
+test("multiMonitorThemes - bloodlines mids drive the liquid flow and astrolabe drift", () => {
+  const flowAfter = (bands, settings = {}) => {
+    loadTheme("bloodlines.js");
+    runBloodFrames(constantBloodFrames(120, 0.4, bands), 0, settings);
+    return window.ParalineBloodlines.getBloodlinesSnapshot();
+  };
+  const still = flowAfter({ bass: 0.4, mids: 0.05, highs: 0.4 });
+  const flowing = flowAfter({ bass: 0.4, mids: 0.85, highs: 0.4 });
+  assert.ok(flowing.flowSpeed > still.flowSpeed * 2, `flow ${still.flowSpeed} -> ${flowing.flowSpeed} px/s`);
+  assert.ok(flowing.flowPos > still.flowPos * 2);
+  assert.ok(flowing.rotation > still.rotation * 1.8, `astrolabe ${still.rotation} -> ${flowing.rotation} rad`);
+  // The astrolabe turns imperceptibly: a few degrees in two seconds.
+  assert.ok(flowing.rotation < (5 * Math.PI) / 180);
+  // The liquid glides calmly: tens of px per second, never racing.
+  assert.ok(still.flowSpeed > 20 && flowing.flowSpeed < 90, `${still.flowSpeed} ${flowing.flowSpeed}`);
+
+  // Streams visibly travel along the channel between frames.
+  loadTheme("bloodlines.js");
+  let time = runBloodFrames(constantBloodFrames(60, 0.5));
+  const crestStarts = () => {
+    const ctx = createMistContext();
+    drawBlood(ctx, { time: (time += 1 / 60), smoothedLevel: 0.5 });
+    return bloodPasses(ctx).crests.flatMap((op) => op.path.filter((item) => item.kind === "move").map((item) => item.x));
+  };
+  const first = crestStarts();
+  time = runBloodFrames(constantBloodFrames(29, 0.5), time);
+  const second = crestStarts();
+  const moved = first.filter((x) => x > 300 && x < 1600).map((x) => Math.min(...second.map((other) => Math.abs(other - x - 25))));
+  assert.ok(moved.length > 0 && moved.filter((d) => d < 6).length >= moved.length * 0.6, "crests advance ~25 px in half a second");
+
+  // Motion style presets and the Movement Speed slider (30 = balanced).
+  const speed = (settings) => flowAfter({ bass: 0.4, mids: 0.4, highs: 0.4 }, settings).flowSpeed;
+  const calm = speed({ motionStyle: "calm" });
+  const balanced = speed({ motionStyle: "balanced" });
+  const energetic = speed({ motionStyle: "energetic" });
+  assert.ok(calm < balanced && balanced < energetic);
+  assert.ok(Math.abs(speed({ motionStyle: "custom", customSpeed: 30 }) - balanced) < 1e-9);
+  assert.ok(speed({ motionStyle: "custom", customSpeed: 90 }) > energetic);
+});
+
+test("multiMonitorThemes - bloodlines highs ignite molten-gold sparks at forks and crests", () => {
+  loadTheme("bloodlines.js");
+  const snapshot = () => window.ParalineBloodlines.getBloodlinesSnapshot();
+  const dark = { bass: 0.35, mids: 0.35, highs: 0.1 };
+  let time = runBloodFrames(steadyCrystalFrames(120, 0.35, dark));
+  assert.strictEqual(snapshot().sparks, 0, "no sparks without treble transients");
+
+  time = runBloodFrames([{ level: 0.35, bands: { bass: 0.35, mids: 0.35, highs: 0.5 } }], time);
+  assert.ok(snapshot().sparkle > 0.5 && snapshot().sparks >= 4, `sparkle ${snapshot().sparkle}, sparks ${snapshot().sparks}`);
+  time = runBloodFrames(steadyCrystalFrames(5, 0.35, dark), time);
+  const ctx = createMistContext();
+  drawBlood(ctx, { time: (time += 1 / 60), smoothedLevel: 0.35, audioBands: dark });
+  const sparks = bloodPasses(ctx).sparks;
+  assert.ok(sparks.length > 0);
+  // Every spark sits on a carved channel (a fork or a stream crest).
+  const layout = window.ParalineBloodlines.getBloodlinesLayout({}, 1920, 1080, "quality");
+  for (const op of sparks) {
+    for (const arc of op.path.filter((item) => item.kind === "arc")) {
+      let best = Infinity;
+      for (const channel of layout.channels) {
+        for (let i = 0; i < channel.xs.length; i++) best = Math.min(best, Math.hypot(channel.xs[i] - arc.x, channel.ys[i] - arc.y));
+      }
+      assert.ok(best < 6, `spark ${best.toFixed(1)} px off the channels`);
+    }
+  }
+
+  // Sparks are brief.
+  time = runBloodFrames(steadyCrystalFrames(50, 0.35, dark), time);
+  assert.strictEqual(snapshot().sparks, 0);
+
+  // Performance mode lights fewer sparks for the same transient.
+  const burst = (performanceMode) => {
+    loadTheme("bloodlines.js");
+    let t = runBloodFrames(steadyCrystalFrames(120, 0.35, dark), 0, {}, performanceMode);
+    t = runBloodFrames([{ level: 0.35, bands: { bass: 0.35, mids: 0.35, highs: 0.5 } }], t, {}, performanceMode);
+    return snapshot().sparks;
+  };
+  assert.ok(burst("performance") < burst("quality"), `${burst("performance")} vs ${burst("quality")}`);
+});
+
+test("multiMonitorThemes - bloodlines liquid fullness swells tributaries and drains calmly", () => {
+  loadTheme("bloodlines.js");
+  const snapshot = () => window.ParalineBloodlines.getBloodlinesSnapshot();
+  const silent = { bass: 0, mids: 0, highs: 0 };
+  const loud = { bass: 0.7, mids: 0.7, highs: 0.7 };
+  let time = 0;
+  const frame = (level, bands) => {
+    const ctx = createMistContext();
+    drawBlood(ctx, { time: (time += 1 / 60), smoothedLevel: level, audioBands: bands, settings: { edgeMode: "perimeter" } });
+    return bloodPasses(ctx);
+  };
+  const coreLength = (p) => [...p.tails, ...p.heads].reduce((sum, op) => sum + bloodPolylineLength(op), 0);
+
+  // Silence: a calm smoldering current on the primary channels; tributaries stay dry.
+  time = runBloodFrames(constantBloodFrames(120, 0, silent), 0, { edgeMode: "perimeter" });
+  const quiet = frame(0, silent);
+  assert.strictEqual(quiet.heads.length, 2, "lead and primary streams only");
+  assert.ok(coreLength(quiet) > 500, "the current never disappears");
+  assert.ok(quiet.beds.length === 1, "carved beds stay visible");
+  assert.ok(snapshot().flowSpeed > 15, "still gliding");
+
+  // Music swells: tributaries fill and everything glows richer.
+  time = runBloodFrames(constantBloodFrames(30, 0.7, loud), time, { edgeMode: "perimeter" });
+  const halfSecond = snapshot().fullness;
+  time = runBloodFrames(constantBloodFrames(150, 0.7, loud), time, { edgeMode: "perimeter" });
+  const full = frame(0.7, loud);
+  assert.ok(halfSecond > 0.4 && halfSecond < snapshot().fullness);
+  assert.strictEqual(full.heads.length, 3, "tributaries carry liquid");
+  assert.ok(coreLength(full) > coreLength(quiet) * 1.8, `core ${coreLength(quiet).toFixed(0)} -> ${coreLength(full).toFixed(0)} px`);
+  assert.ok(Math.max(...full.halos.map((op) => op.globalAlpha)) > Math.max(...quiet.halos.map((op) => op.globalAlpha)));
+
+  // Silence again: the liquid drains slowly, no snap.
+  const drain = [];
+  for (let i = 0; i < 30; i++) {
+    time = runBloodFrames([{ level: 0, bands: silent }], time, { edgeMode: "perimeter" });
+    drain.push(snapshot().fullness);
+  }
+  assert.ok(drain[drain.length - 1] > 0.7, `after 0.5 s fullness is ${drain[drain.length - 1]}`);
+  assert.ok(Math.max(...drain.slice(1).map((v, i) => drain[i] - v)) < 0.02);
+});
+
+test("multiMonitorThemes - bloodlines palettes and custom colors with invalid fallback", () => {
+  const colorsFor = (settings) => {
+    const p = bloodPasses(bloodFrameAt(settings, { frames: 20 }), [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    const strokes = bloodFrameAt(settings, { frames: 20 }).ops.filter((op) => op.type === "stroke");
+    return { styles: new Set(strokes.map((op) => op.strokeStyle)), p };
+  };
+  const hex = (value) => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+  const expectPalette = (settings, palette) => {
+    const { styles } = colorsFor(settings);
+    const colors = bloodColors(palette);
+    for (const name of ["bed", "halo", "tail", "head", "crest", "astro"]) {
+      assert.ok(styles.has(colors[name]), `${JSON.stringify(settings)}: ${name} ${colors[name]}`);
+    }
+  };
+  expectPalette({}, BLOOD_PALETTE);
+  expectPalette({ colorStyle: "unknown" }, BLOOD_PALETTE);
+  expectPalette({ colorStyle: "winterBlood" }, ["#bae6fd", "#9f1239", "#e2e8f0"].map(hex));
+  expectPalette({ colorStyle: "wildfire" }, ["#064e3b", "#10b981", "#fde047"].map(hex));
+  expectPalette({ colorStyle: "obsidianGold" }, ["#451a03", "#d97706", "#fef08a"].map(hex));
+
+  // Velvety, never neon: the liquid head is crimson pulled toward the dark base.
+  const head = bloodColors(BLOOD_PALETTE).head;
+  assert.strictEqual(head, "rgb(172, 17, 53)");
+
+  // Custom: [channel base, stream core, highlight].
+  expectPalette({ colorStyle: "custom", customColors: ["#1c1917", "#7f1d1d", "#fbbf24"] }, ["#1c1917", "#7f1d1d", "#fbbf24"].map(hex));
+  // Invalid entries are dropped: two valid -> base and core with a lightened
+  // highlight; one valid -> darkened base, core, lightened highlight.
+  const two = ["#1c1917", "#7f1d1d"].map(hex);
+  expectPalette({ colorStyle: "custom", customColors: ["#1c1917", "valar", "#7f1d1d"] }, [two[0], two[1], two[1].map((v) => Math.round(v + (255 - v) * 0.45))]);
+  const one = hex("#7f1d1d");
+  expectPalette({ colorStyle: "custom", customColors: [null, "#7f1d1d", 12] },
+    [one.map((v) => Math.round(v * 0.45)), one, one.map((v) => Math.round(v + (255 - v) * 0.45))]);
+  for (const customColors of [["morghulis", 7, null], "#ffffff", undefined, []]) {
+    expectPalette({ colorStyle: "custom", customColors }, BLOOD_PALETTE);
+  }
+
+  // Editing custom colors live updates the streams without reloading.
+  loadTheme("bloodlines.js");
+  const live = (customColors, time) => {
+    const ctx = createMistContext();
+    drawBlood(ctx, { time, smoothedLevel: 0.5, settings: { colorStyle: "custom", customColors } });
+    return new Set(ctx.ops.map((op) => op.strokeStyle));
+  };
+  assert.ok(live(["#102030", "#405060", "#a0b0c0"], 0.016).has(bloodColors(["#102030", "#405060", "#a0b0c0"].map(hex)).head));
+  assert.ok(live(["#300000", "#900000", "#ffd000"], 0.032).has(bloodColors(["#300000", "#900000", "#ffd000"].map(hex)).head));
+});
+
+test("multiMonitorThemes - bloodlines freezes on pause and survives clock resets", () => {
+  loadTheme("bloodlines.js");
+  const snapshot = () => window.ParalineBloodlines.getBloodlinesSnapshot();
+  const settings = { edgeMode: "perimeter" };
+  let time = runBloodFrames(bloodKickFrames(100), 0, settings);
+  time = runBloodFrames([{ level: 0.65, bands: { bass: 0.95, mids: 0.65, highs: 0.9 } }], time, settings);
+  const first = createMistContext();
+  drawBlood(first, { time: (time += 1 / 60), smoothedLevel: 0.65, audioBands: { bass: 0.95, mids: 0.65, highs: 0.9 }, settings });
+  const frozen = snapshot();
+  assert.ok(frozen.surges.length > 0 && frozen.sparks > 0 && frozen.bloom > 0, "heartbeats, sparks and bloom are in flight");
+
+  // Paused: the same timestamp repeats. Louder input must not move anything.
+  for (let i = 0; i < 5; i++) {
+    const again = createMistContext();
+    drawBlood(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 }, settings });
+    assert.deepStrictEqual(again.drawn, first.drawn);
+    assert.deepStrictEqual(again.ops.map((op) => op.globalAlpha), first.ops.map((op) => op.globalAlpha));
+    assert.deepStrictEqual(snapshot(), frozen);
+  }
+  drawBlood(createMistQuietContext(), { time: NaN, smoothedLevel: 1, settings });
+  assert.deepStrictEqual(snapshot(), frozen);
+
+  // Backward clock jump: one small step, no catch-up.
+  drawBlood(createMistQuietContext(), { time: 0.5, smoothedLevel: 0.65, audioBands: { bass: 0.25, mids: 0.65, highs: 0.15 }, settings });
+  const reset = snapshot();
+  assert.ok(Math.abs(reset.simTime - frozen.simTime - 1 / 60) < 1e-9);
+  assert.ok(Math.abs(reset.surges[0].progress - frozen.surges[0].progress - 1 / 60 / 1.5) < 1e-9);
+  assert.ok(reset.flowPos - frozen.flowPos < 2, "flow advances one frame only");
+
+  // Long stall: the forward jump is capped at 50 ms.
+  drawBlood(createMistQuietContext(), { time: 40, smoothedLevel: 0.65, audioBands: { bass: 0.25, mids: 0.65, highs: 0.15 }, settings });
+  assert.ok(Math.abs(snapshot().simTime - reset.simTime - 0.05) < 1e-9);
+});
+
+test("multiMonitorThemes - bloodlines dual-theme layer opacity scales every pass", () => {
+  const frames = [...bloodKickFrames(100), { level: 0.65, bands: { bass: 0.95, mids: 0.65, highs: 0.9 } }, ...bloodKickFrames(4)];
+  const settings = { edgeMode: "perimeter" };
+  const last = { bass: 0.25, mids: 0.65, highs: 0.15 };
+
+  loadTheme("bloodlines.js");
+  let time = runBloodFrames(frames, 0, settings);
+  const direct = createMistContext();
+  drawBlood(direct, { time: time + 1 / 60, smoothedLevel: 0.65, audioBands: last, settings });
+
+  loadTheme("bloodlines.js");
+  time = runBloodFrames(frames, 0, settings);
+  const target = createMistContext();
+  drawBlood(createLayerProxy(target, 0.5), { time: time + 1 / 60, smoothedLevel: 0.65, audioBands: last, settings });
+
+  const p = bloodPasses(direct);
+  for (const name of ["haze", "pools", "astro", "beds", "halos", "heads", "crests", "surgeCores", "sparks"]) {
+    assert.ok(p[name].length > 0, `${name} included`);
+  }
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => {
+    assert.strictEqual(op.type, direct.ops[i].type);
+    assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`);
+  });
+  assert.ok(target.ops.every((op) => op.shadowBlur === 0));
+  assert.strictEqual(target.shadowBlur, 0);
+  assert.strictEqual(direct.globalAlpha, 1, "globalAlpha is reset before restore()");
+});
+
+test("multiMonitorThemes - bloodlines falls back to smoothedLevel for missing bands", () => {
+  const snapshot = () => window.ParalineBloodlines.getBloodlinesSnapshot();
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+
+  loadTheme("bloodlines.js");
+  runBloodFrames(Array.from({ length: 90 }, () => ({ level: 0.5 })));
+  let s = snapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+
+  loadTheme("bloodlines.js");
+  runBloodFrames(constantBloodFrames(90, 0.2, { bass: 0.8 }));
+  s = snapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+
+  loadTheme("bloodlines.js");
+  runBloodFrames(constantBloodFrames(90, 0.35, { bass: NaN, mids: "0.9", highs: Infinity }));
+  s = snapshot();
+  assert.ok(near(s.bass, 0.35) && near(s.mids, 0.35) && near(s.highs, 0.35), JSON.stringify(s));
+  loadTheme("bloodlines.js");
+  runBloodFrames(constantBloodFrames(90, 0.35, { bass: 3, mids: 0.35, highs: -1 }));
+  s = snapshot();
+  assert.ok(near(s.bass, 1) && near(s.highs, 0), JSON.stringify(s));
+
+  // Level-only input (simulated audio / older helpers / Linux) still beats.
+  loadTheme("bloodlines.js");
+  let time = runBloodFrames(steadyLevels(120, 0.2).map((level) => ({ level })));
+  assert.strictEqual(snapshot().surges.length, 0);
+  time = runBloodFrames(hitLevels(0.2, 0.8, 6, 0).map((level) => ({ level })), time);
+  assert.strictEqual(snapshot().surges.length, 1);
+  const ctx = createMistContext();
+  drawBlood(ctx, { time: time + 1 / 60, smoothedLevel: 0.4 });
+  const p = bloodPasses(ctx);
+  assert.ok(p.aura.length && p.beds.length && p.halos.length && p.heads.length && p.crests.length);
+
+  // Sensitivity presets and the custom slider (30 = medium).
+  const { getBloodlinesAudioMultiplier } = window.ParalineBloodlines;
+  assert.strictEqual(getBloodlinesAudioMultiplier({}), 3.0);
+  assert.strictEqual(getBloodlinesAudioMultiplier({ sensitivity: "low" }), 2.2);
+  assert.strictEqual(getBloodlinesAudioMultiplier({ sensitivity: "medium" }), 3.0);
+  assert.strictEqual(getBloodlinesAudioMultiplier({ sensitivity: "high" }), 4.2);
+  assert.ok(Math.abs(getBloodlinesAudioMultiplier({ sensitivity: "custom", customSensitivity: 30 }) - 3.0) < 1e-9);
+  assert.ok(Math.abs(getBloodlinesAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6.0) < 1e-9);
+  assert.ok(Math.abs(getBloodlinesAudioMultiplier({ sensitivity: "custom", customSensitivity: 1 }) - 0.15) < 1e-9);
+  assert.ok(Math.abs(getBloodlinesAudioMultiplier({ sensitivity: "custom", customSensitivity: 100 }) - 10) < 1e-9);
+  assert.strictEqual(getBloodlinesAudioMultiplier({ sensitivity: "custom" }), 3.0);
 });

@@ -46,7 +46,7 @@ Module.prototype.require = function (id) {
   return orig.apply(this, arguments);
 };
 
-const { createAudioBridge, _createStdoutHandler } = require("../audioBridge");
+const { createAudioBridge, parseLevelBands, _createStdoutHandler } = require("../audioBridge");
 
 const MAX_BYTES = 64 * 1024;        // mirrors audioBridge default
 const BIG = Buffer.alloc(MAX_BYTES + 1, "x");   // always triggers overflow
@@ -461,3 +461,61 @@ test("createAudioBridge - recovers mode to helper upon receiving valid stdout me
 });
 
 
+
+// ---------------------------------------------------------------------------
+// Multi-band level messages
+// ---------------------------------------------------------------------------
+function captureLevelCalls(stdoutText) {
+  const calls = [];
+  fakeHelperExists = true;
+  const proc = createFakeHelperProcess();
+  fakeSpawn = () => proc;
+  try {
+    const bridge = createAudioBridge((...args) => calls.push(args));
+    bridge.start();
+    proc.stdout.emit("data", Buffer.from(stdoutText));
+    bridge.stop();
+  } finally {
+    fakeHelperExists = false;
+    fakeSpawn = null;
+  }
+  return calls;
+}
+
+test("createAudioBridge - level messages without bands call sendLevel(value, undefined)", () => {
+  const calls = captureLevelCalls('{"type":"level","value":0.42}\n{"type":"level","value":0}\n');
+  assert.deepStrictEqual(calls, [[0.42, undefined], [0, undefined]]);
+  assert.strictEqual(calls[0].length, 2);
+});
+
+test("createAudioBridge - level messages with bands forward a clamped band object", () => {
+  const calls = captureLevelCalls(
+    '{"type":"level","value":0.31,"bass":0.5,"mids":0.25,"highs":0.125}\n' +
+    '{"type":"level","value":0.9,"bass":1.7,"mids":-0.2,"highs":1}\n'
+  );
+  assert.deepStrictEqual(calls, [
+    [0.31, { bass: 0.5, mids: 0.25, highs: 0.125 }],
+    [0.9, { bass: 1, mids: 0, highs: 1 }]
+  ]);
+});
+
+test("createAudioBridge - incomplete or invalid bands fall back to value only", () => {
+  const calls = captureLevelCalls(
+    '{"type":"level","value":0.2,"bass":0.5,"mids":0.3}\n' +
+    '{"type":"level","value":0.2,"bass":"0.5","mids":0.3,"highs":0.1}\n' +
+    '{"type":"level","value":0.2,"bass":null,"mids":0.3,"highs":0.1}\n' +
+    '{"type":"level","bass":0.5,"mids":0.3,"highs":0.1}\n'
+  );
+  // The last message has no numeric value, so it is ignored entirely, as before.
+  assert.deepStrictEqual(calls, [[0.2, undefined], [0.2, undefined], [0.2, undefined]]);
+});
+
+test("parseLevelBands - validates and clamps each band", () => {
+  assert.deepStrictEqual(parseLevelBands({ bass: 0.1, mids: 0.2, highs: 0.3 }), { bass: 0.1, mids: 0.2, highs: 0.3 });
+  assert.deepStrictEqual(parseLevelBands({ bass: 2, mids: -1, highs: 0.5 }), { bass: 1, mids: 0, highs: 0.5 });
+  assert.strictEqual(parseLevelBands({ bass: 0.1, mids: 0.2 }), undefined);
+  assert.strictEqual(parseLevelBands({ bass: NaN, mids: 0.2, highs: 0.3 }), undefined);
+  assert.strictEqual(parseLevelBands({ bass: Infinity, mids: 0.2, highs: 0.3 }), undefined);
+  assert.strictEqual(parseLevelBands(null), undefined);
+  assert.strictEqual(parseLevelBands("level"), undefined);
+});
