@@ -236,17 +236,46 @@ const DEFAULT_SETTINGS = Object.freeze({
     customSensitivity: 30,
     customSpeed: 30,
     customGlowStrength: 30
+  }),
+  polaris: Object.freeze({
+    colorStyle: "polar",
+    intensity: "medium",
+    density: "medium",
+    motionStyle: "balanced",
+    frostParticles: "subtle",
+    customColors: Object.freeze(["#1e3a8a", "#38bdf8", "#e0f2fe"]),
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30
+  }),
+  frostbite: Object.freeze({
+    colorStyle: "glacier",
+    density: "medium",
+    expansion: "balanced",
+    reach: "medium",
+    glowStrength: "medium",
+    sensitivity: "medium",
+    customColors: Object.freeze(["#4f8fc6", "#8fd0f5", "#eef9ff"]),
+    customGap: 7,
+    customSensitivity: 30,
+    customGlowStrength: 30
   })
 });
 
-const VALID_MAIN_THEMES = new Set(["ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
-const VALID_SECONDARY_THEMES = new Set(["none", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
+const VALID_MAIN_THEMES = new Set(["polaris", "frostbite", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
+const VALID_SECONDARY_THEMES = new Set(["none", "polaris", "frostbite", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
 const VALID_PATRONUS_COLOR_STYLES = new Set(["silver", "iceBlue", "moonlight", "twilight", "custom"]);
 const VALID_PATRONUS_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
 const VALID_PATRONUS_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
 const VALID_BLOODLINES_COLOR_STYLES = new Set(["bloodline", "winterBlood", "wildfire", "obsidianGold", "custom"]);
 const VALID_BLOODLINES_EDGE_MODES = new Set(["bottom", "sides", "perimeter"]);
 const VALID_BLOODLINES_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
+const VALID_POLARIS_COLOR_STYLES = new Set(["polar", "glacial", "twilight", "custom"]);
+const VALID_POLARIS_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
+const VALID_POLARIS_FROST = new Set(["off", "subtle", "medium", "rich"]);
+const VALID_FROSTBITE_COLOR_STYLES = new Set(["glacier", "silver", "midnight", "custom"]);
+const VALID_FROSTBITE_EXPANSION = new Set(["subtle", "balanced", "bold"]);
+const VALID_FROSTBITE_REACH = new Set(["subtle", "medium", "deep"]);
 const VALID_COLOR_MODES = new Set(["manual", "adaptive", "wallpaper"]);
 const VALID_PERFORMANCE_MODES = new Set(["performance", "balanced", "quality"]);
 const VALID_FPS_LIMITS = new Set(["default", "battery", "unlocked"]);
@@ -340,7 +369,9 @@ function createDefaultSettings() {
     auroraDrift: { ...DEFAULT_SETTINGS.auroraDrift },
     synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon },
     patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
-    bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] }
+    bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] },
+    polaris: { ...DEFAULT_SETTINGS.polaris, customColors: [...DEFAULT_SETTINGS.polaris.customColors] },
+    frostbite: { ...DEFAULT_SETTINGS.frostbite, customColors: [...DEFAULT_SETTINGS.frostbite.customColors] }
   };
 }
 
@@ -360,7 +391,9 @@ function createThemeDefaults() {
     auroraDrift: { ...DEFAULT_SETTINGS.auroraDrift },
     synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon },
     patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
-    bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] }
+    bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] },
+    polaris: { ...DEFAULT_SETTINGS.polaris, customColors: [...DEFAULT_SETTINGS.polaris.customColors] },
+    frostbite: { ...DEFAULT_SETTINGS.frostbite, customColors: [...DEFAULT_SETTINGS.frostbite.customColors] }
   };
 }
 
@@ -739,6 +772,42 @@ function sanitizeBloodlines(input = {}) {
   };
 }
 
+// Polaris: Ambient Intensity uses the shared Intensity slider (customSensitivity),
+// Mist Density the Density Gap slider (customGap), Movement Speed customSpeed.
+function sanitizePolaris(input = {}) {
+  const defaults = DEFAULT_SETTINGS.polaris;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_POLARIS_COLOR_STYLES, defaults.colorStyle),
+    intensity: pick(input.intensity, VALID_LEVELS, defaults.intensity),
+    density: pick(input.density, VALID_LEVELS, defaults.density),
+    motionStyle: pick(input.motionStyle, VALID_POLARIS_MOTION_STYLES, defaults.motionStyle),
+    frostParticles: pick(input.frostParticles, VALID_POLARIS_FROST, defaults.frostParticles),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customGap: sanitizeGap(input.customGap, defaults.customGap),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed, defaults.customSpeed)
+  };
+}
+
+// Frostbite: Frost Density -> Density Gap (customGap), Ice Glow ->
+// customGlowStrength, Audio Sensitivity -> customSensitivity. Expansion
+// Intensity and Maximum Inward Reach are presets only.
+function sanitizeFrostbite(input = {}) {
+  const defaults = DEFAULT_SETTINGS.frostbite;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_FROSTBITE_COLOR_STYLES, defaults.colorStyle),
+    density: pick(input.density, VALID_LEVELS, defaults.density),
+    expansion: pick(input.expansion, VALID_FROSTBITE_EXPANSION, defaults.expansion),
+    reach: pick(input.reach, VALID_FROSTBITE_REACH, defaults.reach),
+    glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, defaults.glowStrength),
+    sensitivity: pick(input.sensitivity, VALID_LEVELS, defaults.sensitivity),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customGap: sanitizeGap(input.customGap, defaults.customGap),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, defaults.customGlowStrength)
+  };
+}
+
 function migrateLegacySettings(input = {}) {
   if (VALID_MAIN_THEMES.has(input.selectedTheme) && !input.edgeFlutter) {
     return input;
@@ -948,7 +1017,9 @@ function sanitizeSettings(input = {}) {
     auroraDrift: sanitizeAuroraDrift(source.auroraDrift),
     synthwaveHorizon: sanitizeSynthwaveHorizon(source.synthwaveHorizon),
     patronusMist: sanitizePatronusMist(source.patronusMist),
-    bloodlines: sanitizeBloodlines(source.bloodlines)
+    bloodlines: sanitizeBloodlines(source.bloodlines),
+    polaris: sanitizePolaris(source.polaris),
+    frostbite: sanitizeFrostbite(source.frostbite)
   };
 }
 
