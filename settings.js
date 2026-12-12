@@ -23,6 +23,21 @@ document.addEventListener('DOMContentLoaded', () => {
     // THEME SCHEMA & DYNAMIC UI GENERATION
     // ----------------------------------------
     const THEMES_SCHEMA = {
+        polaris: {
+            colorStyle: { label: "Color Temperature", options: ["polar", "glacial", "twilight", "custom"] },
+            intensity: { label: "Ambient Intensity", options: ["low", "medium", "high", "custom"] },
+            density: { label: "Mist Density", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Movement Speed", options: ["calm", "balanced", "energetic", "custom"] },
+            frostParticles: { label: "Frost Particles", options: ["off", "subtle", "medium", "rich"] }
+        },
+        frostbite: {
+            colorStyle: { label: "Ice Tint", options: ["glacier", "silver", "midnight", "custom"] },
+            density: { label: "Frost Density", options: ["low", "medium", "high", "custom"] },
+            expansion: { label: "Expansion Intensity", options: ["subtle", "balanced", "bold"] },
+            reach: { label: "Maximum Inward Reach", options: ["subtle", "medium", "deep"] },
+            glowStrength: { label: "Ice Glow", options: ["soft", "medium", "strong", "custom"] },
+            sensitivity: { label: "Audio Sensitivity", options: ["low", "medium", "high", "custom"] }
+        },
         ambientWave: {
             tone: { label: "Tone", options: ["blue", "purple", "warm", "custom"] },
             sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
@@ -210,12 +225,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('label-customGap').textContent = 
                     'barDensity' in schema ? "Bar Gap" :
                     'braidDensity' in schema ? "Braid Density" :
-                    'segmentLength' in schema ? "Segment Length" : "Density Gap";
+                    'segmentLength' in schema ? "Segment Length" :
+                    theme === 'frostbite' ? "Frost Density Gap" : "Density Gap";
             }
             
             if (theme !== 'synthwaveHorizon' && ('sensitivity' in schema || 'intensity' in schema || 'speed' in schema || 'speedMode' in schema || 'motionStyle' in schema || 'flutterStyle' in schema)) {
                 showSens = true;
                 document.getElementById('label-customSensitivity').textContent = 
+                    theme === 'frostbite' ? "Audio Sensitivity" :
                     'sensitivity' in schema ? "Sensitivity" :
                     'intensity' in schema ? "Intensity" :
                     'flutterStyle' in schema ? "Flutter Energy" : "Speed / Motion";
@@ -230,7 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if ('glowStrength' in schema && (theme === 'synthwaveHorizon' || (Array.isArray(schema.glowStrength?.options) && schema.glowStrength.options.includes('custom')))) {
                 showGlow = true;
                 const labelGlow = document.getElementById('label-customGlow');
-                if (labelGlow) labelGlow.textContent = "Glow Strength";
+                if (labelGlow) labelGlow.textContent = theme === 'frostbite' ? "Ice Glow" : "Glow Strength";
             }
         }
         
