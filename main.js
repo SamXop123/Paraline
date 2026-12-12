@@ -2259,10 +2259,15 @@ function buildFrostbiteMenuItems() {
       { label: "Midnight", value: "midnight" }
     ]),
     radioGroup("Frost Density", "density", levels),
-    radioGroup("Growth Speed", "motionStyle", [
-      { label: "Calm", value: "calm" },
+    radioGroup("Expansion Intensity", "expansion", [
+      { label: "Subtle", value: "subtle" },
       { label: "Balanced", value: "balanced" },
-      { label: "Energetic", value: "energetic" }
+      { label: "Bold", value: "bold" }
+    ]),
+    radioGroup("Maximum Inward Reach", "reach", [
+      { label: "Subtle", value: "subtle" },
+      { label: "Medium", value: "medium" },
+      { label: "Deep", value: "deep" }
     ]),
     radioGroup("Ice Glow", "glowStrength", [
       { label: "Soft", value: "soft" },
