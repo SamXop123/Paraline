@@ -4259,3 +4259,1245 @@ test("multiMonitorThemes - bloodlines falls back to smoothedLevel for missing ba
   assert.ok(Math.abs(getBloodlinesAudioMultiplier({ sensitivity: "custom", customSensitivity: 100 }) - 10) < 1e-9);
   assert.strictEqual(getBloodlinesAudioMultiplier({ sensitivity: "custom" }), 3.0);
 });
+
+// --- Polaris ---
+
+// Records nothing but supports the transforms Polaris uses for its glows.
+function createPolarisQuietContext() {
+  return { ...createMistQuietContext(), translate() {}, scale() {}, setTransform() {}, drawImage() {}, clearRect() {} };
+}
+
+
+// Recording context with transforms: every path point is stored in screen
+// coordinates (translate/scale applied), so glows drawn in a unit space can be
+// checked against the screen.
+function createPolarisContext() {
+  const ctx = createRecordingContext();
+  ctx.ops = [];
+  ctx.images = [];
+  ctx.globalCompositeOperation = "source-over";
+  let matrix = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  let path = [];
+  const apply = (x, y) => [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
+  ctx.save = () => { stack.push(matrix.slice()); };
+  ctx.restore = () => { if (stack.length) matrix = stack.pop(); };
+  ctx.translate = (x, y) => { matrix[4] += matrix[0] * x + matrix[2] * y; matrix[5] += matrix[1] * x + matrix[3] * y; };
+  ctx.scale = (sx, sy) => { matrix[0] *= sx; matrix[1] *= sx; matrix[2] *= sy; matrix[3] *= sy; };
+  ctx.setTransform = (a, b, c, d, e, f) => { matrix = [a, b, c, d, e, f]; };
+  ctx.beginPath = () => { path = []; };
+  ctx.moveTo = (x, y) => { path.push(apply(x, y)); };
+  ctx.lineTo = (x, y) => { path.push(apply(x, y)); };
+  ctx.rect = (x, y, w, h) => { path.push(apply(x, y), apply(x + w, y + h)); };
+  ctx.arc = (x, y, r) => { path.push(apply(x - r, y - r), apply(x + r, y + r)); };
+  ctx.closePath = () => {};
+  ctx.clearRect = () => {};
+  const gradient = (kind) => ({ kind, stops: [], addColorStop(p, c) { this.stops.push([p, c]); } });
+  ctx.createLinearGradient = () => gradient("linear");
+  ctx.createRadialGradient = () => gradient("radial");
+  const record = (type, extra) => ctx.ops.push({
+    type, globalAlpha: ctx.globalAlpha, shadowBlur: ctx.shadowBlur, composite: ctx.globalCompositeOperation, path: path.slice(), ...extra
+  });
+  ctx.fill = () => record("fill", { fillStyle: ctx.fillStyle });
+  ctx.stroke = () => record("stroke", { strokeStyle: ctx.strokeStyle });
+  ctx.drawImage = (...args) => ctx.images.push({ args, globalAlpha: ctx.globalAlpha, smoothing: ctx.imageSmoothingEnabled });
+  return ctx;
+}
+
+function drawPolarisFrame(ctx, overrides = {}) {
+  window.ParalinePolaris.drawPolaris({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      colorStyle: "polar",
+      intensity: "medium",
+      density: "medium",
+      motionStyle: "balanced",
+      frostParticles: "subtle",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      isMirrored: false,
+      panoramic: null,
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+// The renderer's audio path on a synthetic 120 BPM track: helper RMS x 3,
+// smoothed with response 0.2 per frame (bands the same). Returns frames of
+// { level, bands, kick, hat } at 60 FPS. The overall level barely moves.
+function polarisTrack(seconds, { loud = 1, kicks = true, hats = true, melody = true } = {}) {
+  let seed = 12345;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const c01 = (v) => Math.max(0, Math.min(1, v));
+  let level = 0.2;
+  const bands = { bass: 0.2, mids: 0.2, highs: 0.1 };
+  const frames = [];
+  for (let f = 0, t = 0; f < Math.round(seconds * 60); f++) {
+    t += 1 / 60;
+    const kick = kicks ? Math.exp(-((t * 2) % 1) * 9) : 0;
+    const hat = hats ? Math.exp(-(((t * 4) + 0.5) % 1) * 22) : 0;
+    const tune = melody ? 0.5 + 0.5 * Math.sin(t * 1.3) * Math.sin(t * 0.37 + 1) : 0.5;
+    level += (c01(loud * (0.12 + 0.06 * kick + 0.03 * tune + 0.01 * (rand() - 0.5)) * 3) + 0.003 - level) * 0.2;
+    const raw = {
+      bass: loud * (0.08 + 0.2 * kick + 0.01 * rand()),
+      mids: loud * (0.08 + 0.07 * tune + 0.01 * rand()),
+      highs: loud * (0.05 + 0.09 * hat + 0.01 * rand())
+    };
+    for (const k of ["bass", "mids", "highs"]) bands[k] += (c01(raw[k] * 3) - bands[k]) * 0.2;
+    frames.push({ t, level, bands: { ...bands }, kick, hat });
+  }
+  return frames;
+}
+
+function runPolarisFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawPolarisFrame(createPolarisQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+const polarisSnapshot = () => window.ParalinePolaris.getPolarisSnapshot();
+
+test("multiMonitorThemes - polaris draws soft vector atmosphere without shadowBlur", () => {
+  loadTheme("polaris.js");
+  const frames = polarisTrack(3);
+  let time = runPolarisFrames(frames.slice(0, -1));
+  const ctx = createPolarisContext();
+  const last = frames[frames.length - 1];
+  drawPolarisFrame(ctx, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+
+  assert.ok(ctx.ops.length > 20);
+  assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+  assert.strictEqual(ctx.strokes.length, 0, "no lines: everything is soft fills");
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.shadowBlur, 0);
+  assert.strictEqual(ctx.globalCompositeOperation, "source-over");
+  assert.ok(ctx.ops.every((op) => op.composite === "source-over"), "normal blending keeps the light icy, never mint");
+
+  // Atmosphere first (gradient fills), frost particles last (solid fills).
+  const gradients = ctx.ops.filter((op) => typeof op.fillStyle === "object");
+  const solids = ctx.ops.filter((op) => typeof op.fillStyle === "string");
+  assert.ok(gradients.length > 0 && solids.length > 0);
+  assert.ok(Math.max(...gradients.map((op) => ctx.ops.indexOf(op))) < Math.min(...solids.map((op) => ctx.ops.indexOf(op))));
+  // Every gradient feathers to (nearly) nothing at its far end.
+  for (const op of gradients) {
+    const lastStop = op.fillStyle.stops[op.fillStyle.stops.length - 1][1];
+    const alpha = Number(/,\s*([\d.]+)\)$/.exec(lastStop)[1]);
+    assert.ok(alpha <= 0.12 + 1e-9, `gradient ends at alpha ${alpha}`);
+  }
+  // Frost particles are tiny and faint.
+  const radii = solids.flatMap((op) => {
+    const r = [];
+    for (let i = 0; i + 1 < op.path.length; i += 3) r.push((op.path[i + 2][0] - op.path[i + 1][0]) / 2);
+    return r;
+  });
+  assert.ok(Math.max(...solids.map((op) => op.globalAlpha)) <= 0.6 + 1e-9);
+  assert.ok(radii.every((r) => r > 0 && r <= 1.5 * 1 * 2.6 + 1e-6), `particle radii up to ${Math.max(...radii)}`);
+});
+
+test("multiMonitorThemes - polaris keeps the center clear on every screen shape", () => {
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160], [1280, 720], [800, 600]]) {
+    for (const performanceMode of ["quality", "performance"]) {
+      loadTheme("polaris.js");
+      const settings = { intensity: "high", density: "high", frostParticles: "rich" };
+      const frames = polarisTrack(4, { loud: 1.4 });
+      let time = runPolarisFrames(frames, 0, settings, performanceMode, { width, height });
+      const ctx = createPolarisContext();
+      drawPolarisFrame(ctx, { time: time + 1 / 60, smoothedLevel: 0.9, audioBands: { bass: 1, mids: 1, highs: 1 }, settings, performanceMode, width, height });
+      const box = { x0: width * 0.15, x1: width * 0.85, y0: height * 0.15, y1: height * 0.85 };
+      for (const op of ctx.ops) {
+        for (const [x, y] of op.path) {
+          const inside = x > box.x0 + 0.5 && x < box.x1 - 0.5 && y > box.y0 + 0.5 && y < box.y1 - 0.5;
+          assert.ok(!inside, `${width}x${height} ${performanceMode}: ${op.type} at ${x.toFixed(1)},${y.toFixed(1)}`);
+        }
+      }
+    }
+  }
+});
+
+test("multiMonitorThemes - polaris reacts to the music even when the level barely moves", () => {
+  // Renderer-realistic 120 BPM track: the smoothed level stays within a
+  // narrow range, yet kicks, hi-hats and melody all have to be visible.
+  loadTheme("polaris.js");
+  const frames = polarisTrack(10);
+  const levels = frames.slice(240).map((f) => f.level);
+  assert.ok(Math.max(...levels) - Math.min(...levels) < 0.3, "the level itself is fairly steady");
+
+  const trace = [];
+  let time = 0;
+  frames.forEach((frame, i) => {
+    time += 1 / 60;
+    drawPolarisFrame(createPolarisQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands });
+    if (i >= 240) trace.push({ ...frame, ...polarisSnapshot() });
+  });
+  const byPhase = (key) => {
+    const bins = Array.from({ length: 10 }, () => []);
+    trace.forEach((r) => bins[Math.floor(((r.t * 2) % 1) * 10)].push(r[key]));
+    return bins.map((b) => b.reduce((a, c) => a + c, 0) / b.length);
+  };
+  // Bass: the light breathes out on every kick and settles between them.
+  const glow = byPhase("bassGlow");
+  assert.ok(Math.max(...glow) - Math.min(...glow) > 0.35, `bass glow beat swing ${(Math.max(...glow) - Math.min(...glow)).toFixed(2)}`);
+  assert.ok(glow.indexOf(Math.max(...glow)) <= 3, "peaks right after the kick");
+  // Smooth, never a flash: small frame-to-frame steps.
+  const steps = trace.slice(1).map((r, i) => Math.abs(r.bassGlow - trace[i].bassGlow));
+  assert.ok(Math.max(...steps) < 0.12, `largest glow step ${Math.max(...steps).toFixed(3)}`);
+  // Highs: hi-hats raise the shimmer.
+  const shimmer = trace.map((r) => r.shimmer);
+  assert.ok(Math.max(...shimmer) > 0.35 && Math.max(...shimmer) - Math.min(...shimmer) > 0.25);
+
+  // The drawn atmosphere follows: brighter light ops at the beat peak than the trough.
+  const lightAt = (seconds) => {
+    loadTheme("polaris.js");
+    const upto = polarisTrack(seconds);
+    const t = runPolarisFrames(upto.slice(0, -1));
+    const ctx = createPolarisContext();
+    const f = upto[upto.length - 1];
+    drawPolarisFrame(ctx, { time: t + 1 / 60, smoothedLevel: f.level, audioBands: f.bands });
+    return ctx.ops.filter((op) => typeof op.fillStyle === "object").reduce((sum, op) => sum + op.globalAlpha, 0);
+  };
+  const peak = lightAt(8.1);
+  const trough = lightAt(8.45);
+  assert.ok(peak > trough * 1.2, `light at peak ${peak.toFixed(2)} vs trough ${trough.toFixed(2)}`);
+
+  // A steady tone at the same level gives a calm, unchanging atmosphere.
+  loadTheme("polaris.js");
+  const steady = polarisTrack(8, { kicks: false, hats: false, melody: false });
+  time = 0;
+  const calm = [];
+  steady.forEach((frame, i) => {
+    time += 1 / 60;
+    drawPolarisFrame(createPolarisQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands });
+    if (i >= 300) calm.push(polarisSnapshot().bassGlow);
+  });
+  assert.ok(Math.max(...calm) - Math.min(...calm) < 0.08, `steady tone glow range ${(Math.max(...calm) - Math.min(...calm)).toFixed(3)}`);
+});
+
+test("multiMonitorThemes - polaris mids reshape and stir the mist", () => {
+  const stirAfter = (melody) => {
+    loadTheme("polaris.js");
+    runPolarisFrames(polarisTrack(6, { kicks: false, hats: false, melody }));
+    return polarisSnapshot();
+  };
+  // A moving melody swings the mids envelope (and with it the mist's shape
+  // and morph speed) around its rest point; flat mids leave it at rest.
+  const envelopeRange = (melody) => {
+    loadTheme("polaris.js");
+    let time = 0;
+    const values = [];
+    polarisTrack(14, { kicks: false, hats: false, melody }).forEach((frame, i) => {
+      time += 1 / 60;
+      drawPolarisFrame(createPolarisQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands });
+      if (i >= 300) values.push(polarisSnapshot().envelopes.mids);
+    });
+    return Math.max(...values) - Math.min(...values);
+  };
+  const flatRange = envelopeRange(false);
+  const sungRange = envelopeRange(true);
+  assert.ok(sungRange > 0.3 && sungRange > flatRange * 2.5, `mids envelope range ${flatRange.toFixed(2)} -> ${sungRange.toFixed(2)}`);
+  assert.ok(stirAfter(true).morph[2] > 0, "the mist keeps morphing");
+
+  // Absolute mids also speed the drift, and the shape actually changes.
+  const silhouette = (mids) => {
+    loadTheme("polaris.js");
+    const bands = { bass: 0.3, mids, highs: 0.2 };
+    const t = runPolarisFrames(Array.from({ length: 180 }, () => ({ level: 0.4, bands })));
+    const a = createPolarisContext();
+    drawPolarisFrame(a, { time: t + 1 / 60, smoothedLevel: 0.4, audioBands: bands });
+    const b = createPolarisContext();
+    drawPolarisFrame(b, { time: t + 31 / 60, smoothedLevel: 0.4, audioBands: bands });
+    // Top-edge silhouettes (long polylines near the top); the largest mean change.
+    const pick = (ctx) => ctx.ops.filter((op) => op.path.length > 50 && op.path.every(([, y]) => y < 200)).map((op) => op.path);
+    const pa = pick(a);
+    const pb = pick(b);
+    const change = Math.max(...pa.map((path, j) => path.reduce((s, p, i) => s + Math.abs(p[1] - pb[j][i][1]), 0) / path.length));
+    return { snap: polarisSnapshot(), change };
+  };
+  const still = silhouette(0.05);
+  const moving = silhouette(0.85);
+  assert.ok(moving.snap.drift[2] > still.snap.drift[2] * 1.3);
+  assert.ok(moving.change > still.change, `mist reshapes ${still.change.toFixed(2)} -> ${moving.change.toFixed(2)} px`);
+  assert.ok(moving.change > 0.2, "the mist visibly moves in half a second");
+});
+
+test("multiMonitorThemes - polaris highs brighten the frost and quiet stays beautiful", () => {
+  const frostAlpha = (hats) => {
+    loadTheme("polaris.js");
+    const frames = polarisTrack(6, { hats });
+    const t = runPolarisFrames(frames.slice(0, -1), 0, { frostParticles: "medium" });
+    let total = 0;
+    let time = t;
+    for (const f of frames.slice(-30)) {
+      const ctx = createPolarisContext();
+      drawPolarisFrame(ctx, { time: (time += 1 / 60), smoothedLevel: f.level, audioBands: f.bands, settings: { frostParticles: "medium" } });
+      total += ctx.ops.filter((op) => typeof op.fillStyle === "string").reduce((s, op) => s + op.globalAlpha * (op.path.length / 2), 0);
+    }
+    return total;
+  };
+  assert.ok(frostAlpha(true) > frostAlpha(false) * 1.15, "hi-hats make the frost catch more light");
+
+  // Silence: the mist is still there, calm and complete.
+  loadTheme("polaris.js");
+  const silent = { bass: 0, mids: 0, highs: 0 };
+  const t = runPolarisFrames(Array.from({ length: 240 }, () => ({ level: 0, bands: silent })));
+  const ctx = createPolarisContext();
+  drawPolarisFrame(ctx, { time: t + 1 / 60, smoothedLevel: 0, audioBands: silent });
+  const gradients = ctx.ops.filter((op) => typeof op.fillStyle === "object");
+  assert.ok(gradients.length > 10 && Math.max(...gradients.map((op) => op.globalAlpha)) > 0.05);
+  assert.ok(polarisSnapshot().bassGlow < 0.05 && polarisSnapshot().shimmer < 0.05);
+
+  // Frost Particles setting: off draws none, rich draws more than subtle.
+  const count = (frostParticles) => {
+    loadTheme("polaris.js");
+    const tt = runPolarisFrames(polarisTrack(6), 0, { frostParticles });
+    return polarisSnapshot().particles + tt * 0;
+  };
+  assert.strictEqual(count("off"), 0);
+  assert.ok(count("rich") > count("subtle") && count("subtle") > 0);
+});
+
+test("multiMonitorThemes - polaris settings shape intensity, density, speed and color", () => {
+  const lightSum = (settings) => {
+    loadTheme("polaris.js");
+    const t = runPolarisFrames(polarisTrack(3), 0, settings);
+    const ctx = createPolarisContext();
+    drawPolarisFrame(ctx, { time: t + 1 / 60, settings });
+    return ctx.ops.filter((op) => typeof op.fillStyle === "object").reduce((s, op) => s + op.globalAlpha, 0);
+  };
+  assert.ok(lightSum({ intensity: "low" }) < lightSum({}) && lightSum({}) < lightSum({ intensity: "high" }));
+  assert.ok(Math.abs(lightSum({ intensity: "custom", customSensitivity: 30 }) - lightSum({})) < 1e-9);
+  assert.ok(lightSum({ density: "low" }) < lightSum({ density: "high" }));
+  assert.ok(Math.abs(lightSum({ density: "custom", customGap: 7 }) - lightSum({})) < 1e-9);
+
+  const drift = (settings) => {
+    loadTheme("polaris.js");
+    runPolarisFrames(polarisTrack(3), 0, settings);
+    return polarisSnapshot().drift[0];
+  };
+  assert.ok(drift({ motionStyle: "calm" }) < drift({}) && drift({}) < drift({ motionStyle: "energetic" }));
+  assert.ok(Math.abs(drift({ motionStyle: "custom", customSpeed: 30 }) - drift({})) < 1e-9);
+
+  // Color temperature presets and custom colors with invalid fallback.
+  loadTheme("polaris.js");
+  const { getPolarisPalette } = window.ParalinePolaris;
+  assert.deepStrictEqual(getPolarisPalette({}).glacier, [56, 189, 248]);
+  assert.deepStrictEqual(getPolarisPalette({ colorStyle: "unknown" }), getPolarisPalette({}));
+  assert.deepStrictEqual(getPolarisPalette({ colorStyle: "glacial" }).glacier, [34, 211, 238]);
+  assert.deepStrictEqual(getPolarisPalette({ colorStyle: "twilight" }).deep, [55, 48, 163]);
+  const custom = getPolarisPalette({ colorStyle: "custom", customColors: ["#102040", "#40a0e0", "#f0f8ff"] });
+  assert.deepStrictEqual([custom.deep, custom.glacier, custom.silver], [[16, 32, 64], [64, 160, 224], [240, 248, 255]]);
+  const two = getPolarisPalette({ colorStyle: "custom", customColors: ["#102040", "frost", "#40a0e0"] });
+  assert.deepStrictEqual([two.deep, two.glacier], [[16, 32, 64], [64, 160, 224]]);
+  assert.ok(two.silver.every((v, i) => v > two.glacier[i]), "missing highlight is lifted from the glacier color");
+  for (const customColors of [["nope", 7, null], "#ffffff", undefined, []]) {
+    assert.deepStrictEqual(getPolarisPalette({ colorStyle: "custom", customColors }), getPolarisPalette({}));
+  }
+});
+
+test("multiMonitorThemes - polaris respects suppressed seams and mirroring", () => {
+  const frame = (settings) => {
+    loadTheme("polaris.js");
+    const t = runPolarisFrames(polarisTrack(3), 0, settings);
+    const ctx = createPolarisContext();
+    drawPolarisFrame(ctx, { time: t + 1 / 60, smoothedLevel: 0.5, audioBands: { bass: 0.5, mids: 0.5, highs: 0.5 }, settings });
+    return ctx;
+  };
+  const near = (ctx, test) => ctx.ops.filter((op) => op.path.some(([x, y]) => test(x, y))).length;
+
+  // A suppressed seam draws nothing along it (beyond the neighbouring corners).
+  const leftSeam = frame({ suppressedEdges: { left: true } });
+  assert.strictEqual(near(leftSeam, (x, y) => x < 40 && y > 300 && y < 780), 0, "nothing on the left seam");
+  assert.ok(near(leftSeam, (x, y) => x > 1880 && y > 300 && y < 780) > 0, "the right side keeps its mist");
+  const topSeam = frame({ suppressedEdges: { top: true } });
+  assert.strictEqual(near(topSeam, (x, y) => y < 40 && x > 300 && x < 1620), 0, "nothing on the top seam");
+  const all = frame({ suppressedEdges: { left: true, right: true, top: true, bottom: true } });
+  assert.strictEqual(all.ops.length, 0);
+
+  // Corner glows touching a seam are skipped, except on a center display of three.
+  const radials = (ctx) => ctx.ops.filter((op) => op.fillStyle && op.fillStyle.kind === "radial" && op.path.length === 2);
+  // A corner glow is a square rect whose bounds touch both the corner's x and the top edge.
+  const cornerAt = (ctx, x) => radials(ctx).filter((op) => {
+    const xs = op.path.map(([px]) => px);
+    const ys = op.path.map(([, py]) => py);
+    const square = Math.abs((Math.max(...xs) - Math.min(...xs)) - (Math.max(...ys) - Math.min(...ys))) < 1;
+    return square && Math.abs(Math.min(...ys)) < 1 && xs.some((px) => Math.abs(px - x) < 1);
+  }).length;
+  assert.ok(cornerAt(frame({}), 0) > 0 && cornerAt(frame({}), 1920) > 0);
+  assert.strictEqual(cornerAt(leftSeam, 0), 0);
+  const center = frame({ suppressedEdges: { left: true, right: true } });
+  assert.ok(cornerAt(center, 0) > 0 && cornerAt(center, 1920) > 0, "center display keeps its corner glows");
+
+  // Mirroring flips the drawing horizontally.
+  const plain = frame({});
+  const mirrored = frame({ isMirrored: true });
+  assert.strictEqual(mirrored.ops.length, plain.ops.length);
+  let maxError = 0;
+  plain.ops.forEach((op, i) => {
+    const other = mirrored.ops[i];
+    assert.ok(Math.abs(other.globalAlpha - op.globalAlpha) < 1e-9);
+    const xs = (o) => o.path.map(([x]) => x);
+    const ys = (o) => o.path.map(([, y]) => y);
+    maxError = Math.max(maxError,
+      Math.abs(Math.min(...xs(other)) - (1920 - Math.max(...xs(op)))),
+      Math.abs(Math.max(...xs(other)) - (1920 - Math.min(...xs(op)))),
+      Math.abs(Math.min(...ys(other)) - Math.min(...ys(op))),
+      Math.abs(Math.max(...ys(other)) - Math.max(...ys(op))));
+  });
+  assert.ok(maxError < 1e-6, `mirror error ${maxError}`);
+});
+
+test("multiMonitorThemes - polaris mist lines up across a panoramic seam", () => {
+  const topMist = (xOffset, suppressedEdges) => {
+    loadTheme("polaris.js");
+    const bands = { bass: 0.3, mids: 0.4, highs: 0.2 };
+    const settings = { panoramic: { xOffset }, suppressedEdges };
+    const t = runPolarisFrames(Array.from({ length: 60 }, () => ({ level: 0.4, bands })), 0, settings);
+    const ctx = createPolarisContext();
+    drawPolarisFrame(ctx, { time: t + 1 / 60, smoothedLevel: 0.4, audioBands: bands, settings });
+    // Silhouettes are the long polylines along the top.
+    return ctx.ops.filter((op) => op.path.length > 50 && op.path.every(([, y]) => y < 200));
+  };
+  const left = topMist(0, { right: true });
+  const right = topMist(1920, { left: true });
+  assert.ok(left.length > 0 && left.length === right.length);
+  const heightAt = (op, x) => {
+    for (let i = 1; i < op.path.length; i++) {
+      const [x0, y0] = op.path[i - 1];
+      const [x1, y1] = op.path[i];
+      if ((x0 - x) * (x1 - x) <= 0 && x1 !== x0) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+    return null;
+  };
+  left.forEach((op, i) => {
+    const a = heightAt(op, 1920);
+    const b = heightAt(right[i], 0);
+    assert.ok(a !== null && b !== null && Math.abs(a - b) < 0.5, `silhouette ${i}: ${a} vs ${b}`);
+  });
+});
+
+test("multiMonitorThemes - polaris freezes on pause and survives clock resets", () => {
+  loadTheme("polaris.js");
+  const frames = polarisTrack(4);
+  let time = runPolarisFrames(frames);
+  const first = createPolarisContext();
+  drawPolarisFrame(first, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.9, mids: 0.6, highs: 0.8 } });
+  const frozen = polarisSnapshot();
+  const shape = (ctx) => JSON.stringify(ctx.ops.map((op) => [op.globalAlpha, op.path]));
+  for (let i = 0; i < 4; i++) {
+    const again = createPolarisContext();
+    drawPolarisFrame(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+    assert.strictEqual(shape(again), shape(first));
+    assert.deepStrictEqual(polarisSnapshot(), frozen);
+  }
+  drawPolarisFrame(createPolarisQuietContext(), { time: NaN, smoothedLevel: 1 });
+  assert.deepStrictEqual(polarisSnapshot(), frozen);
+
+  // Backward clock jump: one small step; long stall: capped at 50 ms.
+  drawPolarisFrame(createPolarisQuietContext(), { time: 0.5, smoothedLevel: 0.5 });
+  const reset = polarisSnapshot();
+  assert.ok(Math.abs(reset.simTime - frozen.simTime - 1 / 60) < 1e-9);
+  assert.ok(reset.lightTravel - frozen.lightTravel < 1, "the light moves one frame only");
+  drawPolarisFrame(createPolarisQuietContext(), { time: 90, smoothedLevel: 0.5 });
+  assert.ok(Math.abs(polarisSnapshot().simTime - reset.simTime - 0.05) < 1e-9);
+});
+
+test("multiMonitorThemes - polaris dual-theme layer opacity and offscreen buffer", () => {
+  const frames = polarisTrack(3);
+  const last = frames[frames.length - 1];
+  loadTheme("polaris.js");
+  let time = runPolarisFrames(frames);
+  const direct = createPolarisContext();
+  drawPolarisFrame(direct, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  loadTheme("polaris.js");
+  time = runPolarisFrames(frames);
+  const target = createPolarisContext();
+  drawPolarisFrame(createLayerProxy(target, 0.5), { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`));
+  assert.strictEqual(target.shadowBlur, 0);
+
+  // With a canvas available, the atmosphere goes into a small buffer that is
+  // scaled up smoothly (and resized with the screen); frost stays crisp on top.
+  const buffers = [];
+  global.document = {
+    createElement(tag) {
+      assert.strictEqual(tag, "canvas");
+      const ctx = createPolarisContext();
+      const canvas = { width: 0, height: 0, getContext: () => ctx, ctx };
+      buffers.push(canvas);
+      return canvas;
+    }
+  };
+  try {
+    loadTheme("polaris.js");
+    time = runPolarisFrames(frames.slice(0, 30));
+    const screen = createPolarisContext();
+    drawPolarisFrame(createLayerProxy(screen, 0.5), { time: time + 1 / 60, smoothedLevel: 0.5 });
+    assert.strictEqual(buffers.length, 1);
+    assert.deepStrictEqual([buffers[0].width, buffers[0].height], [320, 180], "1/6 resolution in quality mode");
+    assert.strictEqual(screen.images.length, 1);
+    const image = screen.images[0];
+    assert.ok(image.smoothing, "smooth upscale diffuses the mist");
+    assert.ok(Math.abs(image.globalAlpha - 0.5 * 0.5) < 1e-9, "buffer is drawn at 1 / gain, scaled by layer opacity");
+    assert.deepStrictEqual(image.args.slice(5), [0, 0, 1920, 1080]);
+    assert.ok(buffers[0].ctx.ops.length > 10, "atmosphere is drawn into the buffer");
+    assert.ok(screen.ops.every((op) => typeof op.fillStyle === "string"), "only frost is drawn on screen directly");
+    // Resize and performance mode reuse the same canvas.
+    drawPolarisFrame(createPolarisContext(), { time: time + 2 / 60, width: 2560, height: 1440, performanceMode: "performance" });
+    assert.strictEqual(buffers.length, 1);
+    assert.deepStrictEqual([buffers[0].width, buffers[0].height], [256, 144]);
+    assert.strictEqual(polarisSnapshot().buffered, true);
+  } finally {
+    delete global.document;
+  }
+});
+
+test("multiMonitorThemes - polaris falls back to smoothedLevel for missing bands", () => {
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  loadTheme("polaris.js");
+  runPolarisFrames(Array.from({ length: 240 }, () => ({ level: 0.5 })));
+  let s = polarisSnapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+  loadTheme("polaris.js");
+  runPolarisFrames(Array.from({ length: 240 }, () => ({ level: 0.2, bands: { bass: 0.8, mids: NaN, highs: "x" } })));
+  s = polarisSnapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+
+  // Level-only input (simulated audio / Linux) still breathes with kicks.
+  loadTheme("polaris.js");
+  const levelOnly = polarisTrack(8).map((f) => ({ level: f.level }));
+  let time = 0;
+  const glow = [];
+  levelOnly.forEach((frame, i) => {
+    time += 1 / 60;
+    drawPolarisFrame(createPolarisQuietContext(), { time, smoothedLevel: frame.level });
+    if (i >= 240) glow.push(polarisSnapshot().bassGlow);
+  });
+  assert.ok(Math.max(...glow) - Math.min(...glow) > 0.2, `level-only glow swing ${(Math.max(...glow) - Math.min(...glow)).toFixed(2)}`);
+  assert.strictEqual(window.ParalinePolaris.getPolarisAudioMultiplier({}), 3.0);
+});
+
+// --- Frostbite ---
+
+// Records nothing, but its gradients keep their stops.
+function createFrostbiteQuietContext() {
+  const gradient = () => ({ stops: [], addColorStop(p, c) { this.stops.push([p, c]); } });
+  return { ...createPolarisQuietContext(), createRadialGradient: gradient, createLinearGradient: gradient };
+}
+
+// Polaris' transform-aware recording context, plus each stroke's lineWidth
+// and each image's composite operation.
+function createFrostbiteContext() {
+  const ctx = createPolarisContext();
+  const baseStroke = ctx.stroke;
+  ctx.stroke = () => {
+    baseStroke();
+    ctx.ops[ctx.ops.length - 1].lineWidth = ctx.lineWidth;
+  };
+  ctx.drawImage = (...args) => ctx.images.push({ args, globalAlpha: ctx.globalAlpha, composite: ctx.globalCompositeOperation });
+  return ctx;
+}
+
+function drawFrostbiteFrame(ctx, overrides = {}) {
+  window.ParalineFrostbite.drawFrostbite({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    performanceMode: "quality",
+    ...overrides,
+    settings: {
+      colorStyle: "glacier",
+      density: "medium",
+      expansion: "balanced",
+      reach: "medium",
+      glowStrength: "medium",
+      sensitivity: "medium",
+      suppressedEdges: { left: false, right: false, top: false, bottom: false },
+      isMirrored: false,
+      ...(overrides.settings || {})
+    }
+  });
+}
+
+function runFrostbiteFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawFrostbiteFrame(createFrostbiteQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+// Records one frame after the given input.
+function frostbiteFrameAfter(frames, settings = {}, performanceMode = "quality", size = {}) {
+  loadTheme("frostbite.js");
+  const time = runFrostbiteFrames(frames.slice(0, -1), 0, settings, performanceMode, size);
+  const last = frames[frames.length - 1];
+  const ctx = createFrostbiteContext();
+  drawFrostbiteFrame(ctx, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands, settings, performanceMode, ...size });
+  return ctx;
+}
+
+const frostbiteSnapshot = () => window.ParalineFrostbite.getFrostbiteSnapshot();
+const frostbiteSilence = (count) => Array.from({ length: count }, () => ({ level: 0, bands: { bass: 0, mids: 0, highs: 0 } }));
+
+// Glacier pass colors (see getStyles in themes/frostbite.js).
+function frostbiteMix(a, b, t) {
+  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(", ")})`;
+}
+const FROSTBITE_HAZE = [79, 143, 198];
+const FROSTBITE_VEIN = [143, 208, 245];
+const FROSTBITE_LIGHT = [238, 249, 255];
+const FROSTBITE_COLORS = {
+  halo: frostbiteMix(FROSTBITE_VEIN, FROSTBITE_HAZE, 0.3),
+  cores: [0.55, 0.3, 0.28, 0.08, 0.12, 0, 0.22].map((t) => frostbiteMix(FROSTBITE_VEIN, FROSTBITE_LIGHT, t)),
+  fringe: frostbiteMix(FROSTBITE_VEIN, FROSTBITE_LIGHT, 0.22),
+  light: frostbiteMix(FROSTBITE_LIGHT, [255, 255, 255], 0.35),
+  glint: frostbiteMix(FROSTBITE_LIGHT, [255, 255, 255], 0.6)
+};
+
+function frostbitePasses(ctx) {
+  const strokes = ctx.ops.filter((op) => op.type === "stroke");
+  return {
+    haze: ctx.ops.filter((op) => op.type === "fill" && op.fillStyle && typeof op.fillStyle === "object"),
+    halos: strokes.filter((op) => op.strokeStyle === FROSTBITE_COLORS.halo),
+    cores: strokes.filter((op) => FROSTBITE_COLORS.cores.includes(op.strokeStyle)),
+    fringe: strokes.filter((op) => op.strokeStyle === FROSTBITE_COLORS.fringe),
+    light: strokes.filter((op) => op.strokeStyle === FROSTBITE_COLORS.light),
+    glints: ctx.ops.filter((op) => op.type === "fill" && op.fillStyle === FROSTBITE_COLORS.glint)
+  };
+}
+
+// Distance from a point to the nearest active screen edge.
+function frostbiteDepth(x, y, width, height, suppressed = {}) {
+  let d = Infinity;
+  if (!suppressed.top) d = Math.min(d, y);
+  if (!suppressed.bottom) d = Math.min(d, height - y);
+  if (!suppressed.left) d = Math.min(d, x);
+  if (!suppressed.right) d = Math.min(d, width - x);
+  return d;
+}
+
+function frostbiteVeinLength(ops) {
+  let total = 0;
+  for (const op of ops) {
+    for (let i = 0; i + 1 < op.path.length; i += 2) total += Math.hypot(op.path[i + 1][0] - op.path[i][0], op.path[i + 1][1] - op.path[i][1]);
+  }
+  return total;
+}
+
+function frostbiteSegLength(s) {
+  return Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+}
+
+// Distance from point (x, y) to segment s.
+function frostbitePointToSeg(x, y, s) {
+  const ex = s.x2 - s.x1;
+  const ey = s.y2 - s.y1;
+  const u = Math.max(0, Math.min(1, ((x - s.x1) * ex + (y - s.y1) * ey) / (ex * ex + ey * ey || 1)));
+  return Math.hypot(x - (s.x1 + ex * u), y - (s.y1 + ey * u));
+}
+
+// A fake document whose canvases record into Polaris-style contexts.
+function withFrostbiteCanvases(run) {
+  const canvases = [];
+  global.document = {
+    createElement(tag) {
+      assert.strictEqual(tag, "canvas");
+      const ctx = createFrostbiteContext();
+      const canvas = { width: 0, height: 0, getContext: () => ctx, ctx };
+      canvases.push(canvas);
+      return canvas;
+    }
+  };
+  try {
+    return run(canvases);
+  } finally {
+    delete global.document;
+  }
+}
+
+const FROSTBITE_STEM = 0;
+const FROSTBITE_PINNA = 1;
+const FROSTBITE_BARB = 2;
+
+test("multiMonitorThemes - frostbite grows ice-fern fronds from uneven nucleation on every edge", () => {
+  loadTheme("frostbite.js");
+  const { getFrostbiteLayout } = window.ParalineFrostbite;
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [3440, 1440], [1280, 720]]) {
+    const layout = getFrostbiteLayout({}, width, height, "quality");
+    const where = `${width}x${height}`;
+    const { segs, sites, maxReach } = layout;
+    // Nucleation in all four corners and along every edge, unevenly spaced.
+    assert.strictEqual(sites.filter((s) => s.corner).length, 4, `${where}: four frozen corners`);
+    for (const edge of ["top", "bottom", "left", "right"]) {
+      const along = sites.filter((s) => s.edge === edge && !s.corner).map((s) => (edge === "top" || edge === "bottom" ? s.x : s.y)).sort((a, b) => a - b);
+      const length = edge === "top" || edge === "bottom" ? width : height;
+      assert.ok(along.length >= length / 120, `${where}: ${along.length} sites on the ${edge}`);
+      const gaps = along.slice(1).map((v, i) => v - along[i]);
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      const cv = Math.sqrt(gaps.reduce((a, b) => a + (b - mean) ** 2, 0) / gaps.length) / mean;
+      assert.ok(cv > 0.3, `${where}: ${edge} spacing is irregular (cv ${cv.toFixed(2)})`);
+    }
+    // Frond roots sit on the frame; nothing grows past the maximum reach.
+    for (const s of segs) {
+      if (s.parent < 0) assert.ok(frostbiteDepth(s.x1, s.y1, width, height) < 0.5, `${where}: root on the frame`);
+      assert.ok(frostbiteDepth(s.x2, s.y2, width, height) <= maxReach * 1.1 + 1e-6, `${where}: within the reach`);
+    }
+    // Uneven coverage: deep frost in places, shallow in others.
+    const binSize = 60;
+    const bins = new Map();
+    for (const s of segs) {
+      if (s.y2 > maxReach * 1.2 || s.x2 < 200 || s.x2 > width - 200) continue;
+      const bin = Math.floor(s.x2 / binSize);
+      bins.set(bin, Math.max(bins.get(bin) || 0, s.y2));
+    }
+    const depths = [...bins.values()].sort((a, b) => a - b);
+    const quantile = (q) => depths[Math.floor((depths.length - 1) * q)];
+    assert.ok(quantile(0.9) > quantile(0.1) * 1.5, `${where}: top edge depth ${quantile(0.1).toFixed(0)}..${quantile(0.9).toFixed(0)} px`);
+    // Corners freeze deepest.
+    const cornerDepth = Math.max(...segs.filter((s) => s.x2 < maxReach * 2 && s.y2 < maxReach * 2).map((s) => Math.hypot(s.x2, s.y2)));
+    assert.ok(cornerDepth > maxReach * 0.9, `${where}: corner frost ${cornerDepth.toFixed(0)} px`);
+  }
+
+  const layout = getFrostbiteLayout({}, 1920, 1080, "quality");
+  const { segs } = layout;
+  // Fern anatomy: ribs, side branches and barbs, side branches leaving the
+  // rib at about 60 degrees and leaning toward its tip.
+  const counts = [0, 0, 0];
+  segs.forEach((s) => counts[s.cls]++);
+  assert.ok(counts[FROSTBITE_PINNA] > counts[FROSTBITE_STEM] * 2 && counts[FROSTBITE_BARB] > 1000, `classes ${counts}`);
+  const angles = [];
+  for (const s of segs) {
+    if (s.cls !== FROSTBITE_PINNA || s.parent < 0 || segs[s.parent].cls !== FROSTBITE_STEM) continue;
+    const p = segs[s.parent];
+    const dot = ((s.x2 - s.x1) * (p.x2 - p.x1) + (s.y2 - s.y1) * (p.y2 - p.y1)) / (frostbiteSegLength(s) * frostbiteSegLength(p));
+    angles.push((Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI);
+  }
+  angles.sort((a, b) => a - b);
+  const median = angles[Math.floor(angles.length / 2)];
+  assert.ok(median > 52 && median < 66, `median side-branch angle ${median.toFixed(1)}`);
+  assert.ok(angles.filter((a) => a > 40 && a < 76).length > angles.length * 0.9, "side branches at the hexagonal angle");
+  // Every crystal continues from its parent (barbs sprout along theirs).
+  for (const s of segs) {
+    if (s.parent < 0) continue;
+    const p = segs[s.parent];
+    if (s.cls === FROSTBITE_BARB) assert.ok(frostbitePointToSeg(s.x1, s.y1, p) < 0.01);
+    else assert.ok(Math.hypot(s.x1 - p.x2, s.y1 - p.y2) < 0.01);
+  }
+  // Fronds run into each other and interlock; some fork.
+  assert.ok(layout.merges > layout.fronds * 0.5, `${layout.merges} meetings for ${layout.fronds} fronds`);
+  assert.ok(segs.filter((s) => s.cls === FROSTBITE_STEM && s.parent >= 0 && segs[s.parent].cls === FROSTBITE_STEM && segs.filter((o) => o.parent === s.parent && o.cls === FROSTBITE_STEM).length > 1).length > 10, "forking fronds");
+  // A hoar fringe lines the whole frame.
+  for (const [x0, x1, y0, y1] of [[0, 1920, 0, 8], [0, 1920, 1072, 1080], [0, 8, 0, 1080], [1912, 1920, 0, 1080]]) {
+    assert.ok(layout.fringe.filter((f) => f.x1 >= x0 && f.x1 <= x1 && f.y1 >= y0 && f.y1 <= y1).length > 300, "fringe on every edge");
+  }
+
+  // Deterministic, and denser with Frost Density.
+  assert.deepStrictEqual(layout, getFrostbiteLayout({}, 1920, 1080, "quality"));
+  const count = (settings) => getFrostbiteLayout(settings, 1920, 1080, "quality").segments;
+  assert.ok(count({ density: "low" }) < count({}) && count({}) < count({ density: "high" }));
+  assert.strictEqual(count({ density: "custom", customGap: 7 }), count({}));
+
+  // Every edge gets a fair share of frost at every density (per px of edge).
+  for (const density of ["low", "medium", "high"]) {
+    const share = { top: 0, bottom: 0, left: 0, right: 0 };
+    for (const s of getFrostbiteLayout({ density }, 1920, 1080, "balanced").segs) {
+      const d = { top: s.y1, bottom: 1080 - s.y1, left: s.x1, right: 1920 - s.x1 };
+      const edge = Object.keys(d).reduce((a, b) => (d[a] <= d[b] ? a : b));
+      share[edge] += frostbiteSegLength(s) / (edge === "top" || edge === "bottom" ? 1920 : 1080);
+    }
+    const values = Object.values(share);
+    assert.ok(Math.max(...values) < Math.min(...values) * 1.7, `${density}: ${JSON.stringify(share)}`);
+  }
+});
+
+test("multiMonitorThemes - frostbite reveals frost outward from the frame, corners first", () => {
+  loadTheme("frostbite.js");
+  const layout = window.ParalineFrostbite.getFrostbiteLayout({}, 1920, 1080, "quality");
+  const { segs } = layout;
+  // Reveal values grow along every crystal, so any growth level leaves the
+  // visible frost attached to the frame.
+  for (const s of segs) {
+    assert.ok(s.t0 >= 0 && s.t1 <= 1 && s.t1 >= s.t0);
+    if (s.parent < 0) continue;
+    const p = segs[s.parent];
+    assert.ok(s.t0 >= p.t0 - 1e-6 && s.t0 <= p.t1 + 1e-6);
+    if (s.cls !== FROSTBITE_BARB) assert.ok(Math.abs(s.t0 - p.t1) < 1e-6);
+  }
+  for (const g of [0.08, 0.3, 0.6, 0.95]) {
+    for (const s of segs) {
+      if (s.t0 >= g) continue;
+      let p = s.parent;
+      while (p >= 0) {
+        assert.ok(segs[p].t0 < g, `orphaned frost at growth ${g}`);
+        p = segs[p].parent;
+      }
+    }
+  }
+  // g is linear in the amount of frost.
+  const total = segs.reduce((sum, s) => sum + frostbiteSegLength(s), 0);
+  const grown = (g) => segs.filter((s) => s.t1 <= g).reduce((sum, s) => sum + frostbiteSegLength(s), 0) / total;
+  for (const g of [0.25, 0.5, 0.75]) assert.ok(Math.abs(grown(g) - g) < 0.03, `growth ${g}: ${grown(g).toFixed(3)} of the frost`);
+  // Corners freeze first; warm stretches last.
+  const near = (s) => Math.min(Math.hypot(s.x1, s.y1), Math.hypot(1920 - s.x1, s.y1), Math.hypot(s.x1, 1080 - s.y1), Math.hypot(1920 - s.x1, 1080 - s.y1)) < 120;
+  const meanT = (list) => list.reduce((sum, s) => sum + s.t0, 0) / list.length;
+  assert.ok(meanT(segs.filter(near)) < meanT(segs) * 0.8, `corner ${meanT(segs.filter(near)).toFixed(2)} vs ${meanT(segs).toFixed(2)}`);
+  const early = segs.filter((s) => s.t1 <= layout.idleGrowth);
+  const share = (list) => list.filter(near).length / list.length;
+});
+
+test("multiMonitorThemes - frostbite draws layered crystal vectors without shadowBlur", () => {
+  const ctx = frostbiteFrameAfter(polarisTrack(8.1));
+  assert.ok(ctx.ops.length > 15);
+  assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.shadowBlur, 0);
+  const p = frostbitePasses(ctx);
+  for (const name of ["haze", "halos", "cores", "fringe", "light", "glints"]) assert.ok(p[name].length > 0, name);
+  assert.strictEqual(p.haze.length + p.halos.length + p.cores.length + p.light.length + p.glints.length, ctx.ops.length);
+  // Back to front: haze, fringe, halos, crisp crystals, light, sparkles.
+  const at = (ops) => ops.map((op) => ctx.ops.indexOf(op));
+  const crystals = p.cores.filter((op) => op.strokeStyle !== FROSTBITE_COLORS.fringe);
+  assert.ok(Math.max(...at(p.haze)) < Math.min(...at(p.fringe)));
+  assert.ok(Math.max(...at(p.fringe)) < Math.min(...at(p.halos)));
+  assert.ok(Math.max(...at(p.halos)) < Math.min(...at(crystals)));
+  assert.ok(Math.min(...at(p.light)) > Math.max(...at(crystals)));
+  assert.ok(Math.min(...at(p.glints)) > Math.max(...at(p.light)));
+  // Refined, never opaque: faint haze, restrained halos, hairline crystals.
+  assert.ok(Math.max(...p.haze.map((op) => op.globalAlpha)) <= 0.12 + 1e-9);
+  assert.ok(Math.max(...p.halos.map((op) => op.globalAlpha)) < 0.3);
+  assert.ok(Math.max(...p.cores.map((op) => op.lineWidth)) < 2);
+  assert.ok(Math.max(...[...p.halos, ...p.cores, ...p.light].map((op) => op.lineWidth)) < 8);
+  for (const op of p.haze) assert.ok(op.fillStyle.stops[op.fillStyle.stops.length - 1][1].endsWith(", 0)"));
+  // Ribs, side branches and barbs differ in weight and tone.
+  assert.ok(new Set(crystals.map((op) => op.lineWidth.toFixed(3))).size >= 3);
+  assert.strictEqual(new Set(crystals.map((op) => op.strokeStyle)).size, 6);
+
+  // Performance mode: fewer crystals, one halo pass.
+  const { getFrostbiteLayout } = window.ParalineFrostbite;
+  assert.ok(getFrostbiteLayout({}, 1920, 1080, "performance").segments < getFrostbiteLayout({}, 1920, 1080, "quality").segments * 0.6);
+  const perf = frostbitePasses(frostbiteFrameAfter(polarisTrack(8.1), {}, "performance"));
+  assert.ok(perf.halos.length < p.halos.length);
+});
+
+test("multiMonitorThemes - frostbite bakes grown frost into a bitmap and strokes only the front", () => {
+  withFrostbiteCanvases((canvases) => {
+    loadTheme("frostbite.js");
+    const layout = window.ParalineFrostbite.getFrostbiteLayout({}, 1920, 1080, "quality");
+    let time = 0;
+    const baked = [];
+    const stroked = [];
+    for (const frame of polarisTrack(10, { loud: 1.3 })) {
+      time = runFrostbiteFrames([frame], time);
+      baked.push(frostbiteSnapshot().bakedBands);
+      stroked.push(frostbiteSnapshot().stroked);
+    }
+    const snap = frostbiteSnapshot();
+    assert.ok(snap.cached, "uses the cache when canvases exist");
+    assert.strictEqual(canvases.length, 2, "a grown layer and a checkpoint");
+    assert.deepStrictEqual([canvases[0].width, canvases[0].height], [1920, 1080]);
+    assert.ok(canvases[0].ctx.ops.length > 50, "frost is baked into the bitmap");
+    assert.ok(baked[baked.length - 1] >= 16, `${baked[baked.length - 1]} bands baked`);
+    assert.ok(baked.slice(1).every((b, i) => b - baked[i] <= 2), "at most two thin bands baked per frame");
+    // Live work per frame is a small fraction of the frost.
+    const maxStroked = Math.max(...stroked.slice(60));
+    assert.ok(maxStroked < layout.segments * 0.2, `${maxStroked} of ${layout.segments} segments stroked in a frame`);
+
+    // The screen gets edge strips of the bitmap, plus a bloom on the beat.
+    const screen = createFrostbiteContext();
+    drawFrostbiteFrame(screen, { time: (time += 1 / 60), smoothedLevel: 0.5, audioBands: { bass: 0.5, mids: 0.4, highs: 0.3 } });
+    const plain = screen.images.filter((image) => image.composite === "source-over");
+    assert.strictEqual(plain.length, 4, "four edge strips");
+    const area = plain.reduce((sum, image) => sum + image.args[7] * image.args[8], 0);
+    assert.ok(area < 1920 * 1080 * 0.4, "strips, not the whole screen");
+    for (const image of plain) {
+      assert.strictEqual(image.args[0], canvases[0]);
+      assert.deepStrictEqual(image.args.slice(1, 5), image.args.slice(5, 9), "1:1 at device scale 1");
+    }
+    assert.ok(screen.ops.every((op) => op.type !== "stroke" || frostbiteDepth(op.path[0][0], op.path[0][1], 1920, 1080) < 200));
+
+    // Thawing in silence copies the checkpoint back instead of re-baking.
+    const before = frostbiteSnapshot();
+    const thaw = [];
+    for (let i = 0; i < 20 * 60; i++) {
+      time = runFrostbiteFrames(frostbiteSilence(1), time);
+      thaw.push(frostbiteSnapshot());
+    }
+    const after = thaw[thaw.length - 1];
+    assert.ok(after.bakedBands < before.bakedBands - 8, `bands ${before.bakedBands} -> ${after.bakedBands}`);
+    assert.ok(after.rebuilds - before.rebuilds <= before.bakedBands, "one copy per few bands thawed");
+    assert.ok(Math.max(...thaw.map((s) => s.stroked)) < layout.segments * 0.25, "thawing stays cheap");
+    assert.strictEqual(canvases.length, 2, "canvases are reused");
+
+    // A settings change rebuilds the frost a few ms per frame; the old frost
+    // stays up meanwhile.
+    const slices = [];
+    for (let i = 0; i < 600; i++) {
+      const ctx = createFrostbiteContext();
+      drawFrostbiteFrame(ctx, { time: (time += 1 / 60), smoothedLevel: 0.4, settings: { density: "high" } });
+      slices.push({ building: frostbiteSnapshot().building, drawn: ctx.images.length > 0 });
+      if (!frostbiteSnapshot().building) break;
+    }
+    assert.ok(slices.length > 3 && slices.length < 600, `rebuilt over ${slices.length} frames`);
+    assert.ok(slices.every((s) => s.drawn), "the old frost stays up while the new one builds");
+  });
+
+  // Device pixels: the bitmap follows the context's scale.
+  withFrostbiteCanvases((canvases) => {
+    loadTheme("frostbite.js");
+    let screen = null;
+    for (let i = 1; !screen || frostbiteSnapshot().building || canvases.length === 0; i++) {
+      screen = createFrostbiteContext();
+      screen.getTransform = () => ({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
+      drawFrostbiteFrame(screen, { time: i / 60 });
+      assert.ok(i < 600, "the layout finishes building");
+    }
+    assert.deepStrictEqual([canvases[0].width, canvases[0].height], [3840, 2160]);
+    const strip = screen.images.find((image) => image.composite === "source-over");
+    assert.ok(Math.abs(strip.args[3] - strip.args[7] * 2) < 1e-9 && Math.abs(strip.args[4] - strip.args[8] * 2) < 1e-9);
+  });
+
+  // The beat bloom brightens the grown frost through an additive blit.
+  withFrostbiteCanvases(() => {
+    const bloom = (seconds) => {
+      loadTheme("frostbite.js");
+      const frames = polarisTrack(seconds);
+      const time = runFrostbiteFrames(frames.slice(0, -1));
+      const last = frames[frames.length - 1];
+      const screen = createFrostbiteContext();
+      drawFrostbiteFrame(screen, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+      return screen.images.filter((image) => image.composite === "lighter").reduce((max, image) => Math.max(max, image.globalAlpha), 0);
+    };
+    assert.ok(bloom(8.05) > 0.2, `bloom ${bloom(8.05).toFixed(2)} on the kick`);
+    assert.ok(bloom(8.05) > bloom(8.45) * 2.5, `bloom ${bloom(8.05).toFixed(2)} vs ${bloom(8.45).toFixed(2)}`);
+  });
+});
+
+test("multiMonitorThemes - frostbite keeps frozen corners and a hoar fringe in silence", () => {
+  loadTheme("frostbite.js");
+  const time = runFrostbiteFrames(frostbiteSilence(30 * 60));
+  const snap = frostbiteSnapshot();
+  assert.ok(Math.abs(snap.growth - snap.idleGrowth) < 0.01, `silent growth ${snap.growth.toFixed(3)}`);
+  const ctx = createFrostbiteContext();
+  drawFrostbiteFrame(ctx, { time: time + 1 / 60, smoothedLevel: 0, audioBands: { bass: 0, mids: 0, highs: 0 } });
+  const p = frostbitePasses(ctx);
+  // The fringe all around, and fern growth in each corner.
+  for (const [x0, x1, y0, y1] of [[0, 1920, 0, 10], [0, 1920, 1070, 1080], [0, 10, 0, 1080], [1910, 1920, 0, 1080]]) {
+    assert.ok(p.fringe.some((op) => op.path.some(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)), "fringe on every edge");
+  }
+  const crystals = p.cores.filter((op) => op.strokeStyle !== FROSTBITE_COLORS.fringe);
+  const points = crystals.flatMap((op) => op.path);
+  for (const [cx, cy] of [[0, 0], [1920, 0], [0, 1080], [1920, 1080]]) {
+    assert.ok(points.some(([x, y]) => Math.hypot(x - cx, y - cy) < 150 && frostbiteDepth(x, y, 1920, 1080) > 6), `frost in the corner ${cx},${cy}`);
+  }
+  assert.ok(p.haze.every((op) => op.globalAlpha < 0.06), "a faint icy glow");
+  assert.ok(frostbiteSnapshot().pulsesLaunched >= 1, "an occasional ambient light");
+  assert.strictEqual(frostbiteSnapshot().beats, 0);
+  // Much less than with music.
+  const music = frostbitePasses(frostbiteFrameAfter(polarisTrack(10, { loud: 1.3 })));
+  const length = (list) => frostbiteVeinLength(list.filter((op) => op.strokeStyle !== FROSTBITE_COLORS.fringe));
+  assert.ok(length(music.cores) > length(crystals) * 4, `crystals ${length(crystals).toFixed(0)} -> ${length(music.cores).toFixed(0)} px`);
+});
+
+test("multiMonitorThemes - frostbite freezes in with the music and thaws slowly", () => {
+  loadTheme("frostbite.js");
+  let time = runFrostbiteFrames(frostbiteSilence(240));
+  const idle = frostbiteSnapshot().growth;
+  const trace = [];
+  for (const frame of polarisTrack(10, { loud: 1.3 })) {
+    time = runFrostbiteFrames([frame], time);
+    trace.push(frostbiteSnapshot().growth);
+  }
+  const peak = Math.max(...trace);
+  assert.ok(peak > 0.6, `peak growth ${peak.toFixed(2)}`);
+  assert.ok(trace[30] < peak - 0.3, "freezing in takes time, not one frame");
+  const steps = trace.slice(1).map((v, i) => v - trace[i]);
+  assert.ok(Math.max(...steps.map(Math.abs)) < 0.02, `largest per-frame change ${Math.max(...steps.map(Math.abs)).toFixed(3)}`);
+
+  // Thaw: gradual, still frozen a second later, back to the idle frost.
+  const thaw = [];
+  for (let i = 0; i < 30 * 60; i++) {
+    time = runFrostbiteFrames(frostbiteSilence(1), time);
+    thaw.push(frostbiteSnapshot().growth);
+  }
+  assert.ok(thaw[60] > trace[trace.length - 1] - 0.12, "one second later the frost is still there");
+  assert.ok(thaw.slice(1).every((v, i) => v <= thaw[i] + 1e-9 && thaw[i] - v < 0.004), "no sudden collapse");
+  assert.ok(thaw[thaw.length - 1] < idle + 0.02);
+
+  // Drawn frost follows the growth.
+  const silent = frostbitePasses(frostbiteFrameAfter(frostbiteSilence(300)));
+  const music = frostbitePasses(frostbiteFrameAfter(polarisTrack(10, { loud: 1.3 })));
+  assert.ok(frostbiteVeinLength(music.cores) > frostbiteVeinLength(silent.cores) * 2.5,
+    `veins ${frostbiteVeinLength(silent.cores).toFixed(0)} -> ${frostbiteVeinLength(music.cores).toFixed(0)} px`);
+});
+
+test("multiMonitorThemes - frostbite beats flash the ice, flare its growth and send light through it", () => {
+  loadTheme("frostbite.js");
+  let time = runFrostbiteFrames(polarisTrack(4));
+  const before = frostbiteSnapshot();
+  const trace = [];
+  for (const frame of polarisTrack(12).slice(240)) {
+    time = runFrostbiteFrames([frame], time);
+    const s = frostbiteSnapshot();
+    trace.push({ t: frame.t, flare: s.visible - s.growth, flash: s.flash });
+  }
+  const after = frostbiteSnapshot();
+  const kicks = 16;
+  assert.ok(after.beats - before.beats >= kicks * 0.8 && after.beats - before.beats <= kicks * 1.25, `${after.beats - before.beats} beats for ${kicks} kicks`);
+  assert.ok(after.pulsesLaunched - before.pulsesLaunched >= kicks * 0.8);
+
+  // Flash and growth flare right after each kick, gone before the next.
+  const profile = (key) => {
+    const bins = Array.from({ length: 10 }, () => []);
+    trace.forEach((r) => bins[Math.floor(((r.t * 2) % 1) * 10)].push(r[key]));
+    return bins.map((b) => b.reduce((a, c) => a + c, 0) / b.length);
+  };
+  for (const key of ["flash", "flare"]) {
+    const values = profile(key);
+    assert.ok(values.indexOf(Math.max(...values)) <= 3, `${key} peaks right after the kick`);
+    assert.ok(Math.max(...values) > Math.min(...values) * 3, `${key} ${values.map((v) => v.toFixed(2))}`);
+  }
+  assert.ok(Math.max(...profile("flare")) > 0.04, "the frost flares visibly ahead of its front");
+
+  // Direct drawing: crystals brighten on the kick, and the flare is light.
+  const coreAlpha = (seconds) => frostbitePasses(frostbiteFrameAfter(polarisTrack(seconds))).cores.reduce((s, op) => s + op.globalAlpha, 0);
+  assert.ok(coreAlpha(8.05) > coreAlpha(8.45) * 1.15, `crystals ${coreAlpha(8.05).toFixed(2)} vs ${coreAlpha(8.45).toFixed(2)}`);
+  const lit = frostbitePasses(frostbiteFrameAfter(polarisTrack(8.1))).light;
+  assert.ok(frostbiteVeinLength(lit) > 800, `light ${frostbiteVeinLength(lit).toFixed(0)} px`);
+
+  // The light runs outward through the frost along the reveal order.
+  const pulse = frostbiteSnapshot().pulses[0];
+  assert.ok(pulse);
+  const fronts = [];
+  for (let i = 0; i < 8; i++) {
+    time = runFrostbiteFrames([{ level: 0.3, bands: { bass: 0.25, mids: 0.3, highs: 0.15 } }], time);
+    const same = frostbiteSnapshot().pulses.find((p) => Math.abs(p.strength - pulse.strength) < 1e-9);
+    if (same) fronts.push(same.front);
+  }
+  const steps = fronts.slice(1).map((f, i) => f - fronts[i]);
+  assert.ok(steps.length >= 3 && steps.every((s) => s > 0.005 && s < 0.05), `front steps ${steps.map((s) => s.toFixed(3))}`);
+
+  // A steady tone neither flashes nor counts beats.
+  loadTheme("frostbite.js");
+  time = 0;
+  const steady = [];
+  polarisTrack(10, { kicks: false, hats: false, melody: false }).forEach((frame, i) => {
+    time = runFrostbiteFrames([frame], time);
+    if (i >= 300) steady.push(frostbiteSnapshot());
+  });
+  assert.strictEqual(frostbiteSnapshot().beats, 0);
+  assert.ok(Math.max(...steady.map((s) => s.flash + s.surge)) < 0.01);
+});
+
+test("multiMonitorThemes - frostbite highs make the ice sparkle", () => {
+  const sparkleSum = (hats) => {
+    const frames = polarisTrack(8, { hats });
+    loadTheme("frostbite.js");
+    let time = runFrostbiteFrames(frames.slice(0, -40));
+    let total = 0;
+    for (const frame of frames.slice(-40)) {
+      const ctx = createFrostbiteContext();
+      drawFrostbiteFrame(ctx, { time: (time += 1 / 60), smoothedLevel: frame.level, audioBands: frame.bands });
+      total += frostbitePasses(ctx).glints.reduce((s, op) => s + op.globalAlpha * op.path.length, 0);
+    }
+    return total;
+  };
+  assert.ok(sparkleSum(true) > sparkleSum(false) * 1.2, "hi-hats make the frost glint");
+});
+
+test("multiMonitorThemes - frostbite never reaches past its limit or into the workspace", () => {
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [3840, 2160], [800, 600]]) {
+    for (const reach of ["subtle", "medium", "deep"]) {
+      const settings = { reach, expansion: "bold", density: "high", glowStrength: "strong", sensitivity: "high" };
+      loadTheme("frostbite.js");
+      let time = runFrostbiteFrames(polarisTrack(6, { loud: 1.5 }), 0, settings, "quality", { width, height });
+      assert.ok(frostbiteSnapshot().growth > 0.85, `${width}x${height} ${reach}: fully frozen in`);
+      assert.ok(frostbiteSnapshot().growth > 0.85, "fully frozen in");
+      const limit = frostbiteSnapshot().maxReach;
+      assert.ok(limit <= Math.min(width, height) * 0.14 + 1e-6, `${width}x${height} ${reach}: limit ${limit}`);
+      for (let i = 0; i < 2; i++) {
+        const ctx = createFrostbiteContext();
+        drawFrostbiteFrame(ctx, { time: (time += 1 / 60), smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 }, settings, width, height });
+        const box = { x0: width * 0.15, x1: width * 0.85, y0: height * 0.15, y1: height * 0.85 };
+        for (const op of ctx.ops) {
+          const pad = op.type === "stroke" ? op.lineWidth / 2 : 3;
+          for (const [x, y] of op.path) {
+            const where = `${width}x${height} ${reach}: ${op.type} at ${x.toFixed(1)},${y.toFixed(1)}`;
+            const depth = frostbiteDepth(x, y, width, height);
+            // Haze patches are clipped rectangles around their site.
+            const allowed = op.type === "fill" && typeof op.fillStyle === "object" ? limit * 1.6 : limit * 1.1 + pad;
+            assert.ok(depth <= allowed + 1e-6, `${where} past the limit ${limit.toFixed(1)}`);
+            assert.ok(!(x > box.x0 && x < box.x1 && y > box.y0 && y < box.y1), `${where} inside the workspace`);
+          }
+        }
+      }
+    }
+  }
+  loadTheme("frostbite.js");
+  const { getFrostbiteLayout } = window.ParalineFrostbite;
+  const limits = ["subtle", "medium", "deep"].map((reach) => getFrostbiteLayout({ reach }, 1920, 1080, "balanced").maxReach);
+  assert.deepStrictEqual(limits, [70, 100, 135]);
+});
+
+test("multiMonitorThemes - frostbite settings: expansion, glow, sensitivity and tint", () => {
+  const meanGrowth = (settings) => {
+    loadTheme("frostbite.js");
+    let time = runFrostbiteFrames(polarisTrack(4), 0, settings);
+    let total = 0;
+    for (const frame of polarisTrack(8).slice(240)) {
+      time = runFrostbiteFrames([frame], time, settings);
+      total += frostbiteSnapshot().visible;
+    }
+    return total;
+  };
+  assert.ok(meanGrowth({ expansion: "subtle" }) < meanGrowth({}) && meanGrowth({}) < meanGrowth({ expansion: "bold" }));
+
+  const halo = (settings) => frostbitePasses(frostbiteFrameAfter(polarisTrack(3), settings)).halos.reduce((s, op) => s + op.globalAlpha, 0);
+  assert.ok(halo({ glowStrength: "soft" }) < halo({}) && halo({}) < halo({ glowStrength: "strong" }));
+  assert.ok(Math.abs(halo({ glowStrength: "custom", customGlowStrength: 30 }) - halo({})) < 1e-9);
+
+  const { getFrostbiteAudioMultiplier, getFrostbitePalette } = window.ParalineFrostbite;
+  assert.deepStrictEqual(["low", "medium", "high"].map((sensitivity) => getFrostbiteAudioMultiplier({ sensitivity })), [2.2, 3.0, 4.2]);
+  assert.ok(Math.abs(getFrostbiteAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6) < 1e-9);
+  assert.ok(meanGrowth({ sensitivity: "high" }) > meanGrowth({ sensitivity: "low" }));
+
+  assert.deepStrictEqual(getFrostbitePalette({}), { haze: FROSTBITE_HAZE, vein: FROSTBITE_VEIN, light: FROSTBITE_LIGHT });
+  assert.deepStrictEqual(getFrostbitePalette({ colorStyle: "unknown" }), getFrostbitePalette({}));
+  assert.deepStrictEqual(getFrostbitePalette({ colorStyle: "silver" }).vein, [197, 210, 224]);
+  assert.deepStrictEqual(getFrostbitePalette({ colorStyle: "midnight" }).vein, [134, 166, 240]);
+  assert.deepStrictEqual(getFrostbitePalette({ colorStyle: "custom", customColors: ["#000814", "#9ec9ff", "#ffffff"] }),
+    { haze: [0, 8, 20], vein: [158, 201, 255], light: [255, 255, 255] });
+  const two = getFrostbitePalette({ colorStyle: "custom", customColors: ["#000814", "ice", "#9ec9ff"] });
+  assert.deepStrictEqual([two.haze, two.vein], [[0, 8, 20], [158, 201, 255]]);
+  assert.ok(two.light.every((v, i) => v >= two.vein[i]));
+  for (const customColors of [["no", 3, null], "#ffffff", undefined]) {
+    assert.deepStrictEqual(getFrostbitePalette({ colorStyle: "custom", customColors }), getFrostbitePalette({}));
+  }
+});
+
+test("multiMonitorThemes - frostbite respects suppressed seams and mirroring", () => {
+  loadTheme("frostbite.js");
+  const { getFrostbiteLayout } = window.ParalineFrostbite;
+  // Center display of three: frost along the top and bottom, running flush to
+  // both seams; nothing nucleates on the seams themselves.
+  const center = getFrostbiteLayout({ suppressedEdges: { left: true, right: true } }, 1920, 1080, "quality");
+  assert.ok(center.sites.every((s) => s.edge === "top" || s.edge === "bottom") && center.sites.every((s) => !s.corner));
+  assert.ok(center.segs.every((s) => Math.min(s.y1, 1080 - s.y1, s.y2, 1080 - s.y2) <= center.maxReach * 1.1 + 1e-3));
+  assert.ok(center.fringe.some((f) => f.x1 < 4) && center.fringe.some((f) => f.x1 > 1916), "flush to the seams");
+
+  // Right display of a pair: nothing grows from the left seam.
+  const rightOfPair = frostbitePasses(frostbiteFrameAfter(polarisTrack(8), { suppressedEdges: { left: true } }));
+  const leftMiddle = [...rightOfPair.cores, ...rightOfPair.halos].filter((op) => op.path.some(([x, y]) => x < 40 && y > 200 && y < 880));
+  assert.strictEqual(leftMiddle.length, 0, "nothing on the left seam");
+  const all = frostbiteFrameAfter(polarisTrack(2), { suppressedEdges: { left: true, right: true, top: true, bottom: true } });
+  assert.strictEqual(all.ops.length, 0);
+
+  // Mirroring flips everything horizontally, op for op.
+  const plain = frostbiteFrameAfter(polarisTrack(5));
+  const mirrored = frostbiteFrameAfter(polarisTrack(5), { isMirrored: true });
+  assert.strictEqual(mirrored.ops.length, plain.ops.length);
+  let maxError = 0;
+  plain.ops.forEach((op, i) => {
+    const other = mirrored.ops[i];
+    assert.ok(Math.abs(other.globalAlpha - op.globalAlpha) < 1e-9, `op ${i}`);
+    assert.strictEqual(other.path.length, op.path.length);
+    if (op.type === "stroke") {
+      op.path.forEach(([x, y], j) => {
+        maxError = Math.max(maxError, Math.abs(other.path[j][0] - (1920 - x)), Math.abs(other.path[j][1] - y));
+      });
+    }
+  });
+  assert.ok(maxError < 1e-3, `mirror error ${maxError}`);
+  const mirroredSeam = getFrostbiteLayout({ isMirrored: true, suppressedEdges: { left: true } }, 1920, 1080, "quality");
+  assert.ok(mirroredSeam.segs.every((s) => Math.min(s.x1, s.x2) > 0.5 || Math.min(s.y1, 1080 - s.y1) <= mirroredSeam.maxReach * 1.1 + 1e-3),
+    "suppression applies in screen space after mirroring");
+  assert.deepStrictEqual(mirroredSeam.active, { top: true, right: true, bottom: true, left: false });
+});
+
+test("multiMonitorThemes - frostbite freezes on pause, survives clock resets and resizes", () => {
+  loadTheme("frostbite.js");
+  let time = runFrostbiteFrames(polarisTrack(6));
+  const first = createFrostbiteContext();
+  drawFrostbiteFrame(first, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.9, mids: 0.6, highs: 0.8 } });
+  const frozen = frostbiteSnapshot();
+  assert.ok(frozen.pulses.length > 0, "light is in flight when playback pauses");
+  const shape = (ctx) => JSON.stringify(ctx.ops.map((op) => [op.globalAlpha, op.path]));
+  for (let i = 0; i < 4; i++) {
+    const again = createFrostbiteContext();
+    drawFrostbiteFrame(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+    assert.strictEqual(shape(again), shape(first));
+    assert.deepStrictEqual(frostbiteSnapshot(), frozen);
+  }
+  drawFrostbiteFrame(createFrostbiteQuietContext(), { time: NaN, smoothedLevel: 1 });
+  assert.deepStrictEqual(frostbiteSnapshot(), { ...frozen, stroked: frostbiteSnapshot().stroked });
+
+  drawFrostbiteFrame(createFrostbiteQuietContext(), { time: 0.5, smoothedLevel: 0.6 });
+  const reset = frostbiteSnapshot();
+  assert.ok(Math.abs(reset.simTime - frozen.simTime - 1 / 60) < 1e-9);
+  drawFrostbiteFrame(createFrostbiteQuietContext(), { time: 90, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(frostbiteSnapshot().simTime - reset.simTime - 0.05) < 1e-9);
+
+  // Resize: new frost for the new size; the growth carries over.
+  const grown = frostbiteSnapshot().growth;
+  drawFrostbiteFrame(createFrostbiteQuietContext(), { time: 90.02, smoothedLevel: 0.6, width: 2560, height: 1440 });
+  assert.ok(Math.abs(frostbiteSnapshot().growth - grown) < 0.02);
+  assert.strictEqual(frostbiteSnapshot().pulses.length, 0, "light from the old frost is dropped");
+  const big = createFrostbiteContext();
+  drawFrostbiteFrame(big, { time: 90.04, smoothedLevel: 0.6, width: 2560, height: 1440 });
+  assert.ok(big.ops.some((op) => op.path.some(([x]) => x > 2500)));
+});
+
+test("multiMonitorThemes - frostbite dual-theme layer opacity and band fallback", () => {
+  const frames = polarisTrack(5);
+  const last = frames[frames.length - 1];
+  loadTheme("frostbite.js");
+  let time = runFrostbiteFrames(frames);
+  const direct = createFrostbiteContext();
+  drawFrostbiteFrame(direct, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  loadTheme("frostbite.js");
+  time = runFrostbiteFrames(frames);
+  const target = createFrostbiteContext();
+  drawFrostbiteFrame(createLayerProxy(target, 0.5), { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`));
+  assert.strictEqual(target.shadowBlur, 0);
+
+  // With the bitmap cache, the blits are scaled by layer opacity too.
+  withFrostbiteCanvases(() => {
+    loadTheme("frostbite.js");
+    let t = runFrostbiteFrames(frames);
+    const full = createFrostbiteContext();
+    drawFrostbiteFrame(full, { time: (t += 1 / 60), smoothedLevel: last.level, audioBands: last.bands });
+    loadTheme("frostbite.js");
+    t = runFrostbiteFrames(frames);
+    const half = createFrostbiteContext();
+    drawFrostbiteFrame(createLayerProxy(half, 0.5), { time: (t += 1 / 60), smoothedLevel: last.level, audioBands: last.bands });
+    assert.strictEqual(half.images.length, full.images.length);
+    half.images.forEach((image, i) => assert.ok(Math.abs(image.globalAlpha - full.images[i].globalAlpha * 0.5) < 1e-9));
+  });
+
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  loadTheme("frostbite.js");
+  runFrostbiteFrames(Array.from({ length: 240 }, () => ({ level: 0.5 })));
+  let s = frostbiteSnapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+  loadTheme("frostbite.js");
+  runFrostbiteFrames(Array.from({ length: 240 }, () => ({ level: 0.2, bands: { bass: 0.8, mids: NaN, highs: "x" } })));
+  s = frostbiteSnapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+
+  // Level-only input (simulated audio / Linux) still finds the beats.
+  loadTheme("frostbite.js");
+  runFrostbiteFrames(polarisTrack(8).map((f) => ({ level: f.level })));
+  assert.ok(frostbiteSnapshot().beats >= 6, `${frostbiteSnapshot().beats} beats from the level only`);
+});
