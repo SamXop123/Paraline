@@ -18,6 +18,7 @@ const ThemeAgent = require('./themeAgent');
 const { autoUpdater } = require("electron-updater");
 
 const overlayWindows = new Map();
+const overlayMenuWindowIds = new Set();
 let displayContexts = new Map();
 let lastBridgeMode = null;
 let lastBridgeReason = null;
@@ -426,6 +427,8 @@ if (!singleInstanceLock) {
 }
 
 const THEME_LABELS = {
+  polaris: "Polaris",
+  frostbite: "Frostbite",
   ambientWave: "Ambient Wave",
   reactiveBorder: "Reactive Border",
   flowBorder: "Flow Border",
@@ -438,7 +441,9 @@ const THEME_LABELS = {
   sideBraids: "Side Braids",
   auroraDrift: "Aurora Drift",
   crimsonDusk: "Crimson Dusk",
-  synthwaveHorizon: "Synthwave Horizon"
+  synthwaveHorizon: "Synthwave Horizon",
+  patronusMist: "Patronus Mist",
+  bloodlines: "Bloodlines"
 };
 
 function getActiveOverlayWindows() {
@@ -455,6 +460,27 @@ function getOverlayWindowFromWebContents(webContents) {
   return getActiveOverlayWindows().find((overlayWindow) => (
     overlayWindow.webContents.id === webContents.id
   ));
+}
+
+function applyOverlayClickThrough(overlayWindow) {
+  if (!overlayWindow || overlayWindow.isDestroyed()) {
+    return;
+  }
+
+  if (overlayMenuWindowIds.has(overlayWindow.id)) {
+    return;
+  }
+
+  // Use native OS-level passthrough without mouse forwarding so clicks always
+  // reach windows underneath regardless of renderer frame pacing or load state.
+  overlayWindow.setIgnoreMouseEvents(true);
+}
+
+function closeAllOverlayMenus() {
+  overlayMenuWindowIds.clear();
+  for (const overlayWindow of getActiveOverlayWindows()) {
+    overlayWindow.setIgnoreMouseEvents(true);
+  }
 }
 
 function applyOverlayWindowDisplayState(overlayWindow, display) {
@@ -477,7 +503,7 @@ function applyOverlayWindowDisplayState(overlayWindow, display) {
   }
 
   overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+  applyOverlayClickThrough(overlayWindow);
 }
 
 function refreshOverlayZOrder() {
@@ -506,6 +532,9 @@ function refreshOverlayZOrder() {
         overlayWindow.moveBottom();
       }
     }
+
+    // Re-assert WS_EX_TRANSPARENT after SetWindowPos/alwaysOnTop changes on Windows.
+    applyOverlayClickThrough(overlayWindow);
   }
 }
 
@@ -514,6 +543,7 @@ function destroyOverlayWindowForDisplay(displayId) {
   overlayWindows.delete(displayId);
 
   if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayMenuWindowIds.delete(overlayWindow.id);
     overlayWindow.destroy();
   }
 }
@@ -562,16 +592,31 @@ function createOverlayWindow(display) {
   overlayWindows.set(display.id, overlayWindow);
   applyOverlayWindowDisplayState(overlayWindow, display);
   overlayWindow.showInactive();
+  applyOverlayClickThrough(overlayWindow);
   overlayWindow.loadFile("index.html");
 
+  overlayWindow.once("ready-to-show", () => {
+    applyOverlayClickThrough(overlayWindow);
+  });
+
   overlayWindow.webContents.on("did-finish-load", () => {
+    overlayMenuWindowIds.delete(overlayWindow.id);
+    applyOverlayClickThrough(overlayWindow);
     setTimeout(() => {
       sendVisualizerSettingsToWindow(overlayWindow, display.id);
       sendFocusModeOpacityToWindow(overlayWindow, getCurrentFocusModeOpacity());
     }, 100);
   });
 
+  overlayWindow.on("blur", () => {
+    if (overlayMenuWindowIds.has(overlayWindow.id)) {
+      overlayMenuWindowIds.delete(overlayWindow.id);
+      applyOverlayClickThrough(overlayWindow);
+    }
+  });
+
   overlayWindow.on("closed", () => {
+    overlayMenuWindowIds.delete(overlayWindow.id);
     if (overlayWindows.get(display.id) === overlayWindow) {
       overlayWindows.delete(display.id);
     }
@@ -652,13 +697,19 @@ const lastAudioSend = {
   settings: { value: null, source: null, at: 0, isPaused: null }
 };
 
-function shouldSendAudioLevel(target, value, source, now, extraUnchanged = true) {
-  const isSilent = value < SILENT_AUDIO_LEVEL;
+function getLoudestBand(bands) {
+  return bands ? Math.max(bands.bass, bands.mids, bands.highs) : 0;
+}
+
+// A frame counts as silent only when the overall level and every band are near 0.
+function shouldSendAudioLevel(target, value, source, now, extraUnchanged = true, bands = null) {
+  const loudness = Math.max(value, getLoudestBand(bands));
+  const isSilent = loudness < SILENT_AUDIO_LEVEL;
   const wasSilent = target.value !== null && target.value < SILENT_AUDIO_LEVEL;
   if (isSilent && wasSilent && target.source === source && extraUnchanged && now - target.at < SILENT_KEEPALIVE_MS) {
     return false;
   }
-  target.value = value;
+  target.value = loudness;
   target.source = source;
   target.at = now;
   return true;
@@ -670,18 +721,26 @@ function resetAudioSendState(target) {
   target.at = 0;
 }
 
-function sendAudioLevel(value, source) {
+function isValidAudioBands(bands) {
+  return Boolean(bands) &&
+    Number.isFinite(bands.bass) &&
+    Number.isFinite(bands.mids) &&
+    Number.isFinite(bands.highs);
+}
+
+function sendAudioLevel(value, source, bands = null) {
   const now = Date.now();
+  const validBands = isValidAudioBands(bands) ? bands : null;
 
   // Overlays ignore levels while paused or hidden, and there may be none open.
   if (isPaused || isHidden || !hasActiveOverlayWindows()) {
     resetAudioSendState(lastAudioSend.overlay);
-  } else if (shouldSendAudioLevel(lastAudioSend.overlay, value, source, now)) {
+  } else if (shouldSendAudioLevel(lastAudioSend.overlay, value, source, now, true, validBands)) {
+    const payload = validBands
+      ? { value, source, bass: validBands.bass, mids: validBands.mids, highs: validBands.highs }
+      : { value, source };
     for (const overlayWindow of getActiveOverlayWindows()) {
-      overlayWindow.webContents.send("audio-level", {
-        value,
-        source
-      });
+      overlayWindow.webContents.send("audio-level", payload);
     }
   }
 
@@ -808,6 +867,9 @@ function togglePaused() {
 
 function toggleHidden() {
   isHidden = !isHidden;
+  if (isHidden) {
+    closeAllOverlayMenus();
+  }
   sendVisualizerSettings();
   refreshTrayMenu();
   if (!isHidden) {
@@ -833,6 +895,8 @@ function reloadVisualizer() {
   }
 
   for (const overlayWindow of activeOverlayWindows) {
+    overlayMenuWindowIds.delete(overlayWindow.id);
+    applyOverlayClickThrough(overlayWindow);
     overlayWindow.webContents.reloadIgnoringCache();
   }
 
@@ -840,7 +904,7 @@ function reloadVisualizer() {
 }
 
 function cycleTheme() {
-  const themes = ["ambientWave", "auroraDrift", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "crimsonDusk", "synthwaveHorizon"];
+  const themes = ["polaris", "frostbite", "ambientWave", "auroraDrift", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "crimsonDusk", "synthwaveHorizon", "patronusMist", "bloodlines"];
   const currentTheme = visualizerSettings.selectedTheme;
   const currentIndex = themes.indexOf(currentTheme);
   const nextIndex = (currentIndex + 1) % themes.length;
@@ -1360,6 +1424,8 @@ function createTrayIcon() {
 
 function buildMainThemeMenuItems() {
   const themeOptions = [
+    { value: "polaris", label: "Polaris" },
+    { value: "frostbite", label: "Frostbite" },
     { value: "ambientWave", label: "Ambient Wave" },
     { value: "auroraDrift", label: "Aurora Drift" },
     { value: "reactiveBorder", label: "Reactive Border" },
@@ -1372,7 +1438,9 @@ function buildMainThemeMenuItems() {
     { value: "edgeCrystals", label: "Edge Crystals" },
     { value: "sideBraids", label: "Side Braids" },
     { value: "crimsonDusk", label: "Crimson Dusk" },
-    { value: "synthwaveHorizon", label: "Synthwave Horizon" }
+    { value: "synthwaveHorizon", label: "Synthwave Horizon" },
+    { value: "patronusMist", label: "Patronus Mist" },
+    { value: "bloodlines", label: "Bloodlines" }
   ];
 
   return themeOptions.map((themeOption) => ({
@@ -2014,7 +2082,214 @@ function buildSideBraidsMenuItems() {
   ];
 }
 
+function buildPatronusMistMenuItems() {
+  const mistSettings = visualizerSettings.patronusMist || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: mistSettings[key] === option.value,
+      click: () => updateSettings({ patronusMist: { [key]: option.value } })
+    }))
+  });
+
+  return [
+    {
+      label: "Patronus Mist Settings",
+      enabled: false
+    },
+    radioGroup("Color Style", "colorStyle", [
+      { label: "Silver", value: "silver" },
+      { label: "Ice Blue", value: "iceBlue" },
+      { label: "Moonlight", value: "moonlight" },
+      { label: "Twilight", value: "twilight" }
+    ]),
+    radioGroup("Edge Mode", "edgeMode", [
+      { label: "Bottom", value: "bottom" },
+      { label: "Top", value: "top" },
+      { label: "Top & Bottom", value: "both" },
+      { label: "Sides", value: "sides" }
+    ]),
+    radioGroup("Mist Density", "density", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Sensitivity", "sensitivity", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Motion Style", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Glow Strength", "glowStrength", [
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Strong", value: "strong" }
+    ])
+  ];
+}
+
+function buildBloodlinesMenuItems() {
+  const bloodSettings = visualizerSettings.bloodlines || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: bloodSettings[key] === option.value,
+      click: () => updateSettings({ bloodlines: { [key]: option.value } })
+    }))
+  });
+
+  return [
+    {
+      label: "Bloodlines Settings",
+      enabled: false
+    },
+    radioGroup("Color Style", "colorStyle", [
+      { label: "Bloodline", value: "bloodline" },
+      { label: "Winter Blood", value: "winterBlood" },
+      { label: "Wildfire", value: "wildfire" },
+      { label: "Obsidian Gold", value: "obsidianGold" }
+    ]),
+    radioGroup("Edge Mode", "edgeMode", [
+      { label: "Bottom", value: "bottom" },
+      { label: "Sides", value: "sides" },
+      { label: "Perimeter", value: "perimeter" }
+    ]),
+    radioGroup("Channel Density", "density", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Motion Style", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Sensitivity", "sensitivity", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Glow Strength", "glowStrength", [
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Strong", value: "strong" }
+    ])
+  ];
+}
+
+function buildPolarisMenuItems() {
+  const polarisSettings = visualizerSettings.polaris || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: polarisSettings[key] === option.value,
+      click: () => updateSettings({ polaris: { [key]: option.value } })
+    }))
+  });
+
+  return [
+    {
+      label: "Polaris Settings",
+      enabled: false
+    },
+    radioGroup("Color Temperature", "colorStyle", [
+      { label: "Polar Night", value: "polar" },
+      { label: "Glacial", value: "glacial" },
+      { label: "Twilight", value: "twilight" }
+    ]),
+    radioGroup("Ambient Intensity", "intensity", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Mist Density", "density", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Movement Speed", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Frost Particles", "frostParticles", [
+      { label: "Off", value: "off" },
+      { label: "Subtle", value: "subtle" },
+      { label: "Medium", value: "medium" },
+      { label: "Rich", value: "rich" }
+    ])
+  ];
+}
+
+function buildFrostbiteMenuItems() {
+  const frostSettings = visualizerSettings.frostbite || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: frostSettings[key] === option.value,
+      click: () => updateSettings({ frostbite: { [key]: option.value } })
+    }))
+  });
+  const levels = [
+    { label: "Low", value: "low" },
+    { label: "Medium", value: "medium" },
+    { label: "High", value: "high" }
+  ];
+
+  return [
+    {
+      label: "Frostbite Settings",
+      enabled: false
+    },
+    radioGroup("Ice Tint", "colorStyle", [
+      { label: "Glacier", value: "glacier" },
+      { label: "Silver", value: "silver" },
+      { label: "Midnight", value: "midnight" }
+    ]),
+    radioGroup("Frost Density", "density", levels),
+    radioGroup("Growth Speed", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Ice Glow", "glowStrength", [
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Strong", value: "strong" }
+    ]),
+    radioGroup("Audio Sensitivity", "sensitivity", levels)
+  ];
+}
+
 function buildActiveThemeMenuItems() {
+  if (visualizerSettings.selectedTheme === "polaris") {
+    return buildPolarisMenuItems();
+  }
+
+  if (visualizerSettings.selectedTheme === "frostbite") {
+    return buildFrostbiteMenuItems();
+  }
+
+  if (visualizerSettings.selectedTheme === "patronusMist") {
+    return buildPatronusMistMenuItems();
+  }
+
+  if (visualizerSettings.selectedTheme === "bloodlines") {
+    return buildBloodlinesMenuItems();
+  }
+
   if (visualizerSettings.selectedTheme === "reactiveBorder") {
     return buildReactiveBorderMenuItems();
   }
@@ -2175,8 +2450,15 @@ function showCustomContextMenu() {
     overlayWindow = active[0];
   }
 
-  if (!overlayWindow || overlayWindow.isDestroyed()) {
+  if (!overlayWindow || overlayWindow.isDestroyed() || overlayWindow.webContents.isLoading()) {
     return;
+  }
+
+  for (const activeWindow of getActiveOverlayWindows()) {
+    if (activeWindow !== overlayWindow && overlayMenuWindowIds.has(activeWindow.id)) {
+      overlayMenuWindowIds.delete(activeWindow.id);
+      applyOverlayClickThrough(activeWindow);
+    }
   }
 
   // Force Windows to refresh the window's z-order relative to other topmost windows
@@ -2184,16 +2466,17 @@ function showCustomContextMenu() {
   overlayWindow.setAlwaysOnTop(false);
   overlayWindow.setAlwaysOnTop(true, "screen-saver");
   overlayWindow.moveTop();
+  applyOverlayClickThrough(overlayWindow);
 
   const winBounds = overlayWindow.getBounds();
   const localX = Math.max(10, Math.min(winBounds.width - 240, cursorPoint.x - winBounds.x));
   const localY = Math.max(10, Math.min(winBounds.height - 200, cursorPoint.y - winBounds.y));
 
+  // Renderer enables mouse interception only after the menu and shield actually render.
   overlayWindow.webContents.send("show-context-menu", {
     x: localX,
     y: localY
   });
-  overlayWindow.setIgnoreMouseEvents(false);
 }
 
 function createTray() {
@@ -2317,9 +2600,11 @@ app.whenReady().then(() => {
     }
 
     if (ignore) {
-      overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+      overlayMenuWindowIds.delete(overlayWindow.id);
+      applyOverlayClickThrough(overlayWindow);
       overlayWindow.blur();
-    } else {
+    } else if (!isHidden) {
+      overlayMenuWindowIds.add(overlayWindow.id);
       overlayWindow.setIgnoreMouseEvents(false);
     }
   });
@@ -2618,9 +2903,9 @@ app.whenReady().then(() => {
   // Start the simulated fallback first so any real helper level can immediately disable it.
   startSimulatedAudioFallback();
 
-  audioBridge = createAudioBridge((value) => {
+  audioBridge = createAudioBridge((value, bands) => {
     stopSimulatedAudioFallback();
-    sendAudioLevel(value, "helper");
+    sendAudioLevel(value, "helper", bands);
   }, handleAudioBridgeStatusChange, (colors) => {
     updateWallpaperColors(colors);
   });
