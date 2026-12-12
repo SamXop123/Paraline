@@ -1010,3 +1010,187 @@ test("settingsStore - bloodlines clamps custom sliders and validates custom colo
   assert.deepStrictEqual(blood({ customColors: ["#1c1917", "dracarys", "#fbbf24"] }).customColors, defaults);
   assert.deepStrictEqual(blood({ customColors: "#1c1917" }).customColors, defaults);
 });
+
+test("settingsStore - polaris defaults and theme registration", () => {
+  const expected = {
+    colorStyle: "polar",
+    intensity: "medium",
+    density: "medium",
+    motionStyle: "balanced",
+    frostParticles: "subtle",
+    customColors: ["#1e3a8a", "#38bdf8", "#e0f2fe"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().polaris, expected);
+  assert.deepStrictEqual(createThemeDefaults().polaris, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).polaris, expected);
+
+  // Defaults are copies: mutating one settings object never leaks into the next.
+  const first = createDefaultSettings();
+  first.polaris.frostParticles = "rich";
+  first.polaris.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().polaris.frostParticles, "subtle");
+  assert.strictEqual(createDefaultSettings().polaris.customColors[0], "#1e3a8a");
+
+  // Main theme, dual-theme layer (either side) and day/night automation.
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "polaris" }).selectedTheme, "polaris");
+  const dual = sanitizeSettings({ selectedTheme: "ambientWave", dualTheme: { enabled: true, secondaryTheme: "polaris", opacity: 0.5 } });
+  assert.strictEqual(dual.dualTheme.secondaryTheme, "polaris");
+  const automation = sanitizeSettings({ themeAutomation: { enabled: true, dayTheme: "polaris", nightTheme: "polaris" } }).themeAutomation;
+  assert.strictEqual(automation.dayTheme, "polaris");
+  assert.strictEqual(automation.nightTheme, "polaris");
+});
+
+test("settingsStore - polaris validates enums and clamps its sliders", () => {
+  const polaris = (input) => sanitizeSettings({ polaris: input }).polaris;
+
+  for (const colorStyle of ["polar", "glacial", "twilight", "custom"]) {
+    assert.strictEqual(polaris({ colorStyle }).colorStyle, colorStyle);
+  }
+  for (const level of ["low", "medium", "high", "custom"]) {
+    assert.strictEqual(polaris({ intensity: level }).intensity, level);
+    assert.strictEqual(polaris({ density: level }).density, level);
+  }
+  for (const motionStyle of ["calm", "balanced", "energetic", "custom"]) {
+    assert.strictEqual(polaris({ motionStyle }).motionStyle, motionStyle);
+  }
+  for (const frostParticles of ["off", "subtle", "medium", "rich"]) {
+    assert.strictEqual(polaris({ frostParticles }).frostParticles, frostParticles);
+  }
+  const invalid = polaris({ colorStyle: "aurora", intensity: 4, density: "max", motionStyle: "fast", frostParticles: "custom" });
+  assert.deepStrictEqual(
+    [invalid.colorStyle, invalid.intensity, invalid.density, invalid.motionStyle, invalid.frostParticles],
+    ["polar", "medium", "medium", "balanced", "subtle"]
+  );
+  assert.deepStrictEqual(sanitizeSettings({ polaris: "broken" }).polaris, sanitizeSettings({}).polaris);
+
+  // Ambient Intensity (customSensitivity) 1-100, Mist Density gap 2-30, Movement Speed 1-100.
+  assert.strictEqual(polaris({ intensity: "custom", customSensitivity: 64 }).customSensitivity, 64);
+  assert.strictEqual(polaris({ customSensitivity: 0 }).customSensitivity, 1);
+  assert.strictEqual(polaris({ customSensitivity: 500 }).customSensitivity, 100);
+  assert.strictEqual(polaris({ customSensitivity: "abc" }).customSensitivity, 30);
+  assert.strictEqual(polaris({ density: "custom", customGap: 12 }).customGap, 12);
+  assert.strictEqual(polaris({ customGap: 1 }).customGap, 2);
+  assert.strictEqual(polaris({ customGap: 99 }).customGap, 30);
+  assert.strictEqual(polaris({ customGap: "15" }).customGap, 15);
+  assert.strictEqual(polaris({ motionStyle: "custom", customSpeed: 75 }).customSpeed, 75);
+  assert.strictEqual(polaris({ customSpeed: -10 }).customSpeed, 1);
+  assert.strictEqual(polaris({ customSpeed: 1000 }).customSpeed, 100);
+  assert.strictEqual(polaris({ customSpeed: null }).customSpeed, 30);
+
+  // Custom colors: exactly three valid hex colors, otherwise the defaults.
+  const defaults = ["#1e3a8a", "#38bdf8", "#e0f2fe"];
+  assert.deepStrictEqual(polaris({ customColors: ["#0f172a", "#7dd3fc", "#f8fafc"] }).customColors, ["#0f172a", "#7dd3fc", "#f8fafc"]);
+  assert.deepStrictEqual(polaris({ customColors: ["#0f172a", "#7dd3fc"] }).customColors, defaults);
+  assert.deepStrictEqual(polaris({ customColors: ["#0f172a", "frost", "#f8fafc"] }).customColors, defaults);
+  assert.deepStrictEqual(polaris({ customColors: "#0f172a" }).customColors, defaults);
+});
+
+test("settingsStore - polaris is listed first in every theme picker", () => {
+  const root = path.join(__dirname, "..");
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+
+  // settings.html: theme, dual secondary (after "None"), day and night selects.
+  const html = read("settings.html");
+  for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
+    const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
+    assert.ok(select, id);
+    const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).filter((v) => v !== "none");
+    assert.strictEqual(values[0], "polaris", `${id} starts with ${values[0]}`);
+    assert.strictEqual(values.filter((v) => v === "polaris").length, 1);
+  }
+
+  // Tray menu, theme cycling, labels, the renderer context menu, settings schema, onboarding.
+  const main = read("main.js");
+  assert.match(main, /const themeOptions = \[\s*\{ value: "polaris", label: "Polaris" \}/);
+  assert.match(main, /const themes = \["polaris",/);
+  assert.match(main, /const THEME_LABELS = \{\s*polaris: "Polaris"/);
+  assert.match(read("renderer.js"), /const THEME_INFOS = \{\s*polaris: \{\s*label: "Polaris"/);
+  assert.match(read("settings.js"), /const THEMES_SCHEMA = \{\s*polaris: \{/);
+  assert.match(read("onboarding.js"), /const THEMES = \[\s*\{\s*id: "polaris"/);
+  assert.ok(fs.existsSync(path.join(root, "previews", "polaris-preview.svg")));
+  assert.match(read("index.html"), /<script src="themes\/polaris\.js" defer><\/script>[\s\S]*rendererLoop\.js/);
+});
+
+test("settingsStore - frostbite defaults, registration and placement after Polaris", () => {
+  const expected = {
+    colorStyle: "glacier",
+    density: "medium",
+    expansion: "balanced",
+    reach: "medium",
+    glowStrength: "medium",
+    sensitivity: "medium",
+    customColors: ["#4f8fc6", "#8fd0f5", "#eef9ff"],
+    customGap: 7,
+    customSensitivity: 30,
+    customGlowStrength: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().frostbite, expected);
+  assert.deepStrictEqual(createThemeDefaults().frostbite, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).frostbite, expected);
+  const first = createDefaultSettings();
+  first.frostbite.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().frostbite.customColors[0], "#4f8fc6");
+
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "frostbite" }).selectedTheme, "frostbite");
+  assert.strictEqual(sanitizeSettings({ dualTheme: { enabled: true, secondaryTheme: "frostbite", opacity: 0.5 } }).dualTheme.secondaryTheme, "frostbite");
+  const automation = sanitizeSettings({ themeAutomation: { enabled: true, dayTheme: "frostbite", nightTheme: "frostbite" } }).themeAutomation;
+  assert.deepStrictEqual([automation.dayTheme, automation.nightTheme], ["frostbite", "frostbite"]);
+
+  // Second in every picker, right after the flagship Polaris.
+  const root = path.join(__dirname, "..");
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+  const html = read("settings.html");
+  for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
+    const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
+    const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).filter((v) => v !== "none");
+    assert.deepStrictEqual(values.slice(0, 2), ["polaris", "frostbite"], id);
+  }
+  const main = read("main.js");
+  assert.match(main, /const themes = \["polaris", "frostbite", "ambientWave"/);
+  assert.match(main, /\{ value: "polaris", label: "Polaris" \},\s*\{ value: "frostbite", label: "Frostbite" \}/);
+  assert.match(main, /frostbite: "Frostbite"/);
+  assert.match(main, /selectedTheme === "frostbite"\) \{\s*return buildFrostbiteMenuItems\(\);/);
+  assert.match(main, /radioGroup\("Maximum Inward Reach", "reach"/);
+  assert.match(read("renderer.js"), /label: "Polaris",[\s\S]*?\n  \},\r?\n  frostbite: \{\s*label: "Frostbite"/);
+  assert.match(read("renderer.js"), /key: "expansion",\s*label: "Expansion Intensity"/);
+  assert.match(read("settings.js"), /frostbite: \{\s*colorStyle: \{ label: "Ice Tint"[\s\S]*?reach: \{ label: "Maximum Inward Reach"/);
+  assert.match(read("onboarding.js"), /id: "polaris"[\s\S]*?\},\s*\{\s*id: "frostbite"/);
+  assert.ok(fs.existsSync(path.join(root, "previews", "frostbite-preview.svg")));
+  assert.match(read("index.html"), /themes\/polaris\.js" defer><\/script>\s*<script src="themes\/frostbite\.js" defer><\/script>[\s\S]*rendererLoop\.js/);
+});
+
+test("settingsStore - frostbite validates enums, sliders and custom colors", () => {
+  const frost = (input) => sanitizeSettings({ frostbite: input }).frostbite;
+  for (const colorStyle of ["glacier", "silver", "midnight", "custom"]) assert.strictEqual(frost({ colorStyle }).colorStyle, colorStyle);
+  for (const level of ["low", "medium", "high", "custom"]) {
+    assert.strictEqual(frost({ density: level }).density, level);
+    assert.strictEqual(frost({ sensitivity: level }).sensitivity, level);
+  }
+  for (const expansion of ["subtle", "balanced", "bold"]) assert.strictEqual(frost({ expansion }).expansion, expansion);
+  for (const reach of ["subtle", "medium", "deep"]) assert.strictEqual(frost({ reach }).reach, reach);
+  for (const glowStrength of ["soft", "medium", "strong", "custom"]) assert.strictEqual(frost({ glowStrength }).glowStrength, glowStrength);
+  const invalid = frost({ colorStyle: "neon", density: "max", expansion: "custom", reach: "full", glowStrength: 9, sensitivity: null });
+  assert.deepStrictEqual(
+    [invalid.colorStyle, invalid.density, invalid.expansion, invalid.reach, invalid.glowStrength, invalid.sensitivity],
+    ["glacier", "medium", "balanced", "medium", "medium", "medium"]
+  );
+  assert.deepStrictEqual(sanitizeSettings({ frostbite: "broken" }).frostbite, sanitizeSettings({}).frostbite);
+  assert.strictEqual("motionStyle" in frost({ motionStyle: "calm" }), false, "old Growth Speed setting is dropped");
+
+  assert.strictEqual(frost({ customGap: 1 }).customGap, 2);
+  assert.strictEqual(frost({ customGap: 99 }).customGap, 30);
+  assert.strictEqual(frost({ customGap: "12" }).customGap, 12);
+  assert.strictEqual(frost({ customSensitivity: 0 }).customSensitivity, 1);
+  assert.strictEqual(frost({ customSensitivity: 500 }).customSensitivity, 100);
+  assert.strictEqual(frost({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(frost({ customGlow: "45" }).customGlowStrength, 45);
+  assert.strictEqual(frost({ customGlowStrength: 60, customGlow: 10 }).customGlowStrength, 60);
+
+  const defaults = ["#4f8fc6", "#8fd0f5", "#eef9ff"];
+  assert.deepStrictEqual(frost({ customColors: ["#000814", "#9ec9ff", "#ffffff"] }).customColors, ["#000814", "#9ec9ff", "#ffffff"]);
+  assert.deepStrictEqual(frost({ customColors: ["#000814", "#9ec9ff"] }).customColors, defaults);
+  assert.deepStrictEqual(frost({ customColors: ["#000814", "ice", "#ffffff"] }).customColors, defaults);
+});
