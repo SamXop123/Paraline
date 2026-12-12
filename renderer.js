@@ -99,6 +99,26 @@ const {
   drawSynthwaveHorizon
 } = window.ParalineSynthwaveHorizon || {};
 
+const {
+  getPatronusMistAudioMultiplier,
+  drawPatronusMist
+} = window.ParalinePatronusMist || {};
+
+const {
+  getBloodlinesAudioMultiplier,
+  drawBloodlines
+} = window.ParalineBloodlines || {};
+
+const {
+  getPolarisAudioMultiplier,
+  drawPolaris
+} = window.ParalinePolaris || {};
+
+const {
+  getFrostbiteAudioMultiplier,
+  drawFrostbite
+} = window.ParalineFrostbite || {};
+
 const TARGET_FPS = 36;
 const FRAME_INTERVAL = 1000 / TARGET_FPS;
 const FLOW_TARGET_FPS = 60;
@@ -126,6 +146,17 @@ let primarySmoothedLevel = 0.24;
 let secondarySmoothedLevel = 0.24;
 let primaryIncomingLevel = 0.24;
 let secondaryIncomingLevel = 0.24;
+
+// Per-band levels { bass, mids, highs } in [0, 1], scaled by each layer's theme
+// audio multiplier like the overall level. The helper sends measured bands; for
+// other sources (simulated fallback, older helpers, Linux) they are estimated
+// from the overall level using a typical music balance.
+const DERIVED_BAND_RATIOS = { bass: 0.85, mids: 0.7, highs: 0.45 };
+let lastPayloadBands = null;
+let primaryIncomingBands = { bass: 0.2, mids: 0.17, highs: 0.11 };
+let secondaryIncomingBands = { ...primaryIncomingBands };
+let primaryBands = { ...primaryIncomingBands };
+let secondaryBands = { ...primaryIncomingBands };
 let latestSource = "waiting";
 let bridgeMode = "unknown";
 let bridgeReason = "Waiting for bridge status...";
@@ -274,6 +305,55 @@ let visualizerState = {
     horizonHeight: "medium",
     sunPulse: "on",
     glowStrength: "medium"
+  },
+  patronusMist: {
+    colorStyle: "silver",
+    edgeMode: "bottom",
+    density: "medium",
+    sensitivity: "medium",
+    motionStyle: "balanced",
+    glowStrength: "medium",
+    customColors: ["#f8fbff", "#bae6fd", "#60a5fa"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  },
+  bloodlines: {
+    colorStyle: "bloodline",
+    edgeMode: "bottom",
+    density: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    customColors: ["#580c17", "#be123c", "#f59e0b"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  },
+  polaris: {
+    colorStyle: "polar",
+    intensity: "medium",
+    density: "medium",
+    motionStyle: "balanced",
+    frostParticles: "subtle",
+    customColors: ["#1e3a8a", "#38bdf8", "#e0f2fe"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30
+  },
+  frostbite: {
+    colorStyle: "glacier",
+    density: "medium",
+    expansion: "balanced",
+    reach: "medium",
+    glowStrength: "medium",
+    sensitivity: "medium",
+    customColors: ["#4f8fc6", "#8fd0f5", "#eef9ff"],
+    customGap: 7,
+    customSensitivity: 30,
+    customGlowStrength: 30
   },
   colorModulation: {
     enabled: false,
@@ -552,7 +632,7 @@ function buildResolvedThemeSettings(themeId, rawSettings) {
     };
   }
 
-  if (["reactiveBorder", "flowBorder", "sideBars", "flatRipples", "rippleFlow", "edgeCrystals", "sideBraids", "synthwaveHorizon"].includes(themeId)) {
+  if (["reactiveBorder", "flowBorder", "sideBars", "flatRipples", "rippleFlow", "edgeCrystals", "sideBraids", "synthwaveHorizon", "patronusMist", "bloodlines", "polaris", "frostbite"].includes(themeId)) {
     return {
       ...settings,
       colorStyle: "custom",
@@ -632,6 +712,22 @@ function getSynthwaveHorizonSettings() {
   return getResolvedThemeSettings("synthwaveHorizon", visualizerState.synthwaveHorizon || {});
 }
 
+function getPatronusMistSettings() {
+  return getResolvedThemeSettings("patronusMist", visualizerState.patronusMist || {});
+}
+
+function getBloodlinesSettings() {
+  return getResolvedThemeSettings("bloodlines", visualizerState.bloodlines || {});
+}
+
+function getPolarisSettings() {
+  return getResolvedThemeSettings("polaris", visualizerState.polaris || {});
+}
+
+function getFrostbiteSettings() {
+  return getResolvedThemeSettings("frostbite", visualizerState.frostbite || {});
+}
+
 function getThemeAudioMultiplier(themeId) {
   if (themeId === "reactiveBorder") {
     return getReactiveInputMultiplier(getReactiveBorderSettings());
@@ -668,6 +764,18 @@ function getThemeAudioMultiplier(themeId) {
   }
   if (themeId === "synthwaveHorizon") {
     return getSynthwaveHorizonAudioMultiplier(getSynthwaveHorizonSettings());
+  }
+  if (themeId === "patronusMist" && getPatronusMistAudioMultiplier) {
+    return getPatronusMistAudioMultiplier(getPatronusMistSettings());
+  }
+  if (themeId === "bloodlines" && getBloodlinesAudioMultiplier) {
+    return getBloodlinesAudioMultiplier(getBloodlinesSettings());
+  }
+  if (themeId === "polaris" && getPolarisAudioMultiplier) {
+    return getPolarisAudioMultiplier(getPolarisSettings());
+  }
+  if (themeId === "frostbite" && getFrostbiteAudioMultiplier) {
+    return getFrostbiteAudioMultiplier(getFrostbiteSettings());
   }
   return getAmbientSensitivityMultiplier(getAmbientWaveSettings());
 }
@@ -860,6 +968,51 @@ function updateAudioLevel(now) {
 
   smoothedLevel = primarySmoothedLevel;
   incomingLevel = primaryIncomingLevel;
+
+  // Bands: measured bands follow the same response as the level. Estimated
+  // bands are derived from the smoothed level so they move exactly with it.
+  if (helperDriven && lastPayloadBands) {
+    primaryBands = smoothBands(primaryBands, primaryIncomingBands, response);
+    secondaryBands = isDualThemeActive
+      ? smoothBands(secondaryBands, secondaryIncomingBands, response)
+      : primaryBands;
+  } else {
+    primaryBands = deriveBands(primarySmoothedLevel);
+    secondaryBands = isDualThemeActive ? deriveBands(secondarySmoothedLevel) : primaryBands;
+  }
+}
+
+function deriveBands(level) {
+  return {
+    bass: clamp01(level * DERIVED_BAND_RATIOS.bass),
+    mids: clamp01(level * DERIVED_BAND_RATIOS.mids),
+    highs: clamp01(level * DERIVED_BAND_RATIOS.highs)
+  };
+}
+
+function scaleBands(bands, multiplier) {
+  return {
+    bass: clamp01(bands.bass * multiplier),
+    mids: clamp01(bands.mids * multiplier),
+    highs: clamp01(bands.highs * multiplier)
+  };
+}
+
+function smoothBands(current, target, response) {
+  return {
+    bass: current.bass + (target.bass - current.bass) * response,
+    mids: current.mids + (target.mids - current.mids) * response,
+    highs: current.highs + (target.highs - current.highs) * response
+  };
+}
+
+function normalizePayloadBands(payload) {
+  if (!payload) return null;
+  const { bass, mids, highs } = payload;
+  if (![bass, mids, highs].every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return null;
+  }
+  return { bass: clamp01(bass), mids: clamp01(mids), highs: clamp01(highs) };
 }
 
 function updateColorModulation(now, deltaMs) {
