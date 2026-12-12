@@ -125,8 +125,6 @@ const FLOW_TARGET_FPS = 60;
 const FLOW_FRAME_INTERVAL = 1000 / FLOW_TARGET_FPS;
 const PARTICLE_TARGET_FPS = 48;
 const PARTICLE_FRAME_INTERVAL = 1000 / PARTICLE_TARGET_FPS;
-const RIPPLE_FLOW_TARGET_FPS = 48;
-const RIPPLE_FLOW_FRAME_INTERVAL = 1000 / RIPPLE_FLOW_TARGET_FPS;
 const MAX_DEVICE_SCALE = 1.25;
 const BALANCED_DEVICE_SCALE = 1.1;
 // Frames slower than this are paced with a timer so Chromium does not wake at
@@ -800,8 +798,9 @@ function recalculateIncomingLevels() {
     dual.secondaryTheme !== "none" &&
     dual.secondaryTheme !== activeTheme;
 
+  let secondaryMult = primaryMult;
   if (isDualThemeActive) {
-    const secondaryMult = getThemeAudioMultiplier(dual.secondaryTheme);
+    secondaryMult = getThemeAudioMultiplier(dual.secondaryTheme);
     secondaryIncomingLevel = latestSource === "helper"
       ? clamp01(lastPayloadValue * secondaryMult)
       : clamp01(lastPayloadValue);
@@ -810,6 +809,18 @@ function recalculateIncomingLevels() {
   }
 
   incomingLevel = primaryIncomingLevel;
+
+  // Measured bands get the same per-theme multiplier as the level. Without
+  // them, the estimate tracks each layer's scaled incoming level.
+  if (latestSource === "helper" && lastPayloadBands) {
+    primaryIncomingBands = scaleBands(lastPayloadBands, primaryMult);
+    secondaryIncomingBands = isDualThemeActive
+      ? scaleBands(lastPayloadBands, secondaryMult)
+      : primaryIncomingBands;
+  } else {
+    primaryIncomingBands = deriveBands(primaryIncomingLevel);
+    secondaryIncomingBands = isDualThemeActive ? deriveBands(secondaryIncomingLevel) : primaryIncomingBands;
+  }
 }
 
 function getActiveAudioMultiplier() {
@@ -1057,19 +1068,17 @@ function updateColorModulation(now, deltaMs) {
 }
 
 function getThemeFrameInterval(themeId) {
-  if (themeId === "flowBorder" || themeId === "reactiveBorder" || themeId === "flatRipples" || themeId === "sideBraids" || themeId === "snowBubbleParticles") {
+  if (themeId === "flowBorder" || themeId === "reactiveBorder" || themeId === "flatRipples" || themeId === "sideBraids" || themeId === "snowBubbleParticles" || themeId === "edgeCrystals" ||
+      themeId === "sideBars" || themeId === "rippleFlow" || themeId === "synthwaveHorizon" || themeId === "patronusMist" || themeId === "bloodlines" || themeId === "polaris" || themeId === "frostbite") {
     return FLOW_FRAME_INTERVAL;
   }
-  if (themeId === "dotParticles" || themeId === "edgeCrystals" || themeId === "auroraDrift") {
+  if (themeId === "dotParticles" || themeId === "auroraDrift") {
     return PARTICLE_FRAME_INTERVAL;
-  }
-  if (themeId === "rippleFlow") {
-    return RIPPLE_FLOW_FRAME_INTERVAL;
   }
   return FRAME_INTERVAL;
 }
 
-function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel) {
+function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel, bands = primaryBands) {
   if (themeId === "reactiveBorder") {
     drawReactiveBorder({
       context: activeContext,
@@ -1077,6 +1086,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getReactiveBorderSettings(),
       performanceMode: visualizerState.performanceMode,
       colorModulation: visualizerState.colorModulation,
@@ -1088,6 +1098,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       width,
       height,
       smoothedLevel: level,
+      audioBands: bands,
       flowTravelDistance,
       settings: getFlowBorderSettings(),
       performanceMode: visualizerState.performanceMode,
@@ -1101,6 +1112,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getSideBarsSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1111,6 +1123,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getCrimsonDuskSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1121,6 +1134,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getFlatRipplesSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1131,6 +1145,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getDotParticlesSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1141,6 +1156,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getRippleFlowSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1151,6 +1167,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getSnowBubbleParticlesSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1161,6 +1178,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getEdgeCrystalsSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1171,6 +1189,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getSideBraidsSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1181,6 +1200,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getAuroraDriftSettings(),
       performanceMode: visualizerState.performanceMode
     });
@@ -1191,7 +1211,52 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       settings: getSynthwaveHorizonSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "patronusMist" && drawPatronusMist) {
+    drawPatronusMist({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getPatronusMistSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "bloodlines" && drawBloodlines) {
+    drawBloodlines({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getBloodlinesSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "polaris" && drawPolaris) {
+    drawPolaris({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getPolarisSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "frostbite" && drawFrostbite) {
+    drawFrostbite({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getFrostbiteSettings(),
       performanceMode: visualizerState.performanceMode
     });
   } else {
@@ -1201,6 +1266,7 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel)
       height,
       time,
       smoothedLevel: level,
+      audioBands: bands,
       latestSource,
       edgeGradient,
       settings: getAmbientWaveSettings(),
@@ -1292,7 +1358,7 @@ function renderFrame(now) {
     const secOpacity = typeof dual.opacity === "number" ? dual.opacity : 0.7;
     currentLayerOpacity = Math.max(0.05, Math.min(1.0, secOpacity));
     context.globalAlpha = currentLayerOpacity;
-    drawThemeLayer(dual.secondaryTheme, layerContext, secondarySmoothedLevel);
+    drawThemeLayer(dual.secondaryTheme, layerContext, secondarySmoothedLevel, secondaryBands);
     context.restore();
   }
 
@@ -1300,7 +1366,7 @@ function renderFrame(now) {
   context.save();
   currentLayerOpacity = 1.0;
   context.globalAlpha = 1;
-  drawThemeLayer(activeMainTheme, context, primarySmoothedLevel);
+  drawThemeLayer(activeMainTheme, context, primarySmoothedLevel, primaryBands);
   context.restore();
 
   context.globalAlpha = 1;
@@ -1372,6 +1438,22 @@ function applySettings(nextSettings) {
       ...visualizerState.synthwaveHorizon,
       ...(nextSettings?.synthwaveHorizon || {})
     },
+    patronusMist: {
+      ...visualizerState.patronusMist,
+      ...(nextSettings?.patronusMist || {})
+    },
+    bloodlines: {
+      ...visualizerState.bloodlines,
+      ...(nextSettings?.bloodlines || {})
+    },
+    polaris: {
+      ...visualizerState.polaris,
+      ...(nextSettings?.polaris || {})
+    },
+    frostbite: {
+      ...visualizerState.frostbite,
+      ...(nextSettings?.frostbite || {})
+    },
     colorModulation: {
       ...visualizerState.colorModulation,
       ...(nextSettings?.colorModulation || {})
@@ -1391,7 +1473,7 @@ function applySettings(nextSettings) {
     }
   };
 
-  if (!["ambientWave", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "crimsonDusk", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon"].includes(visualizerState.selectedTheme)) {
+  if (!["polaris", "frostbite", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "crimsonDusk", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"].includes(visualizerState.selectedTheme)) {
     visualizerState.selectedTheme = "ambientWave";
   }
 
@@ -1414,6 +1496,9 @@ function applySettings(nextSettings) {
   }
   recalculateIncomingLevels();
   rendererLoop.setHidden(visualizerState.hidden);
+  if (visualizerState.hidden) {
+    closeMenu(true);
+  }
   wakePacedFrame();
 }
 
@@ -1508,6 +1593,7 @@ if (window.audioBridge) {
     if (payload && typeof payload.value === "number") {
       latestSource = payload.source || "unknown";
       lastPayloadValue = payload.value;
+      lastPayloadBands = normalizePayloadBands(payload);
       recalculateIncomingLevels();
     }
   });
@@ -2554,42 +2640,36 @@ function buildMenuDOM(items, container, subDirectionLeft) {
 }
 
 function showMenu(x, y, trayBounds, inOverflow, taskbarPosition) {
-  isMenuOpen = true;
-
-  // 1. Intercept mouse events in overlay window
-  if (window.visualizerSettings && typeof window.visualizerSettings.setIgnoreMouseEvents === 'function') {
-    window.visualizerSettings.setIgnoreMouseEvents(false);
+  const menuContainer = document.getElementById("context-menu");
+  if (!menuContainer) {
+    closeMenu(true);
+    return;
   }
 
-  // 2. Clear previous menu content
-  const menuContainer = document.getElementById("context-menu");
-  if (!menuContainer) return;
-  menuContainer.innerHTML = "";
+  isMenuOpen = true;
 
-  // 3. Build the menu tree
-  const structure = getContextMenuStructure();
+  try {
+    // 1. Clear previous menu content
+    menuContainer.innerHTML = "";
 
-  // 4. Calculate bounds and submenu direction
-  // Temporarily show container to measure actual height and width
-  menuContainer.style.visibility = "hidden";
-  menuContainer.classList.remove("hidden");
-  
-  // Build DOM first so we can measure it
-  buildMenuDOM(structure, menuContainer, false);
-  
-  const actualWidth = menuContainer.offsetWidth || 240;
-  const actualHeight = menuContainer.offsetHeight || 440;
-  
-  // Reset visibility state
-  menuContainer.innerHTML = "";
-  menuContainer.classList.add("hidden");
-  menuContainer.style.visibility = "";
+    // 2. Build the menu tree
+    const structure = getContextMenuStructure();
 
-  let targetX = x;
-  let targetY = y;
+    // 3. Calculate bounds and submenu direction
+    // Temporarily show container to measure actual height and width
+    menuContainer.style.visibility = "hidden";
+    menuContainer.classList.remove("hidden");
 
-  const halfWidth = window.innerWidth / 2;
-  const halfHeight = window.innerHeight / 2;
+    // Build DOM first so we can measure it
+    buildMenuDOM(structure, menuContainer, false);
+
+    const actualWidth = menuContainer.offsetWidth || 240;
+    const actualHeight = menuContainer.offsetHeight || 440;
+
+    // Reset visibility state
+    menuContainer.innerHTML = "";
+    menuContainer.classList.add("hidden");
+    menuContainer.style.visibility = "";
 
   if (x > halfWidth) {
     // Right side: place menu to the left of the cursor
@@ -2607,25 +2687,20 @@ function showMenu(x, y, trayBounds, inOverflow, taskbarPosition) {
     targetY = y + 5;
   }
 
-  // Clamping to screen boundaries (ensuring at least 10px buffer)
-  if (targetX < 10) targetX = 10;
-  if (targetY < 10) targetY = 10;
-  if (targetX + actualWidth > window.innerWidth - 10) {
-    targetX = window.innerWidth - actualWidth - 10;
-  }
-  if (targetY + actualHeight > window.innerHeight - 10) {
-    targetY = window.innerHeight - actualHeight - 10;
-  }
+    if (x > halfWidth) {
+      // Right side: place menu to the left of the cursor
+      targetX = x - actualWidth - 5;
+    } else {
+      // Left side: place menu to the right of the cursor
+      targetX = x + 5;
+    }
 
   const subDirectionLeft = (targetX + actualWidth + 200 > window.innerWidth);
 
   // 5. Populate DOM for real
   buildMenuDOM(structure, menuContainer, subDirectionLeft);
 
-  // 6. Position and show the menu
-  menuContainer.style.left = `${targetX}px`;
-  menuContainer.style.top = `${targetY}px`;
-  menuContainer.classList.remove("hidden");
+    const subDirectionLeft = (targetX + actualWidth + 200 > window.innerWidth);
 
   // 7. Show the click-capturing shield
   const menuShield = document.getElementById("menu-shield");
@@ -2634,8 +2709,8 @@ function showMenu(x, y, trayBounds, inOverflow, taskbarPosition) {
   }
 }
 
-function closeMenu() {
-  if (!isMenuOpen) return;
+function closeMenu(force = false) {
+  if (!isMenuOpen && !force) return;
   isMenuOpen = false;
 
   const menuContainer = document.getElementById("context-menu");
@@ -2661,7 +2736,16 @@ if (menuShield) {
     e.stopPropagation();
     closeMenu();
   });
+  menuShield.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu();
+  });
 }
+
+window.addEventListener('blur', () => {
+  closeMenu();
+});
 
 // Listen for context menu request from tray click
 if (window.visualizerSettings && typeof window.visualizerSettings.onShowMenu === 'function') {
