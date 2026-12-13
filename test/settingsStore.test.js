@@ -1149,7 +1149,7 @@ test("settingsStore - frostbite defaults, registration and placement after Polar
     assert.deepStrictEqual(values.slice(0, 2), ["polaris", "frostbite"], id);
   }
   const main = read("main.js");
-  assert.match(main, /const themes = \["polaris", "frostbite", "ambientWave"/);
+  assert.match(main, /const themes = \["polaris", "frostbite", /);
   assert.match(main, /\{ value: "polaris", label: "Polaris" \},\s*\{ value: "frostbite", label: "Frostbite" \}/);
   assert.match(main, /frostbite: "Frostbite"/);
   assert.match(main, /selectedTheme === "frostbite"\) \{\s*return buildFrostbiteMenuItems\(\);/);
@@ -1193,4 +1193,174 @@ test("settingsStore - frostbite validates enums, sliders and custom colors", () 
   assert.deepStrictEqual(frost({ customColors: ["#000814", "#9ec9ff", "#ffffff"] }).customColors, ["#000814", "#9ec9ff", "#ffffff"]);
   assert.deepStrictEqual(frost({ customColors: ["#000814", "#9ec9ff"] }).customColors, defaults);
   assert.deepStrictEqual(frost({ customColors: ["#000814", "ice", "#ffffff"] }).customColors, defaults);
+});
+test("settingsStore - eventHorizon defaults, registration and placement after Frostbite", () => {
+  const expected = {
+    colorStyle: "gargantua",
+    edgeMode: "bottom",
+    horizonScale: "medium",
+    sensitivity: "medium",
+    motionStyle: "balanced",
+    glowStrength: "medium",
+    customColors: ["#fff7ed", "#f59e0b", "#ea580c"],
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().eventHorizon, expected);
+  assert.deepStrictEqual(createThemeDefaults().eventHorizon, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).eventHorizon, expected);
+  assert.ok(Object.isFrozen(DEFAULT_SETTINGS.eventHorizon) && Object.isFrozen(DEFAULT_SETTINGS.eventHorizon.customColors));
+  const first = createDefaultSettings();
+  first.eventHorizon.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().eventHorizon.customColors[0], "#fff7ed");
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "eventHorizon" }).selectedTheme, "eventHorizon");
+  assert.strictEqual(sanitizeSettings({ dualTheme: { enabled: true, secondaryTheme: "eventHorizon", opacity: 0.5 } }).dualTheme.secondaryTheme, "eventHorizon");
+  const automation = sanitizeSettings({ themeAutomation: { enabled: true, dayTheme: "eventHorizon", nightTheme: "eventHorizon" } }).themeAutomation;
+  assert.deepStrictEqual([automation.dayTheme, automation.nightTheme], ["eventHorizon", "eventHorizon"]);
+
+  // Third in every picker, after Polaris and Frostbite, and wired end to end.
+  const root = path.join(__dirname, "..");
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+  const html = read("settings.html");
+  for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
+    const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
+    const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).filter((v) => v !== "none");
+    assert.deepStrictEqual(values.slice(0, 3), ["polaris", "frostbite", "eventHorizon"], id);
+  }
+  const main = read("main.js");
+  assert.match(main, /const themes = \["polaris", "frostbite", "eventHorizon", "ambientWave"/);
+  assert.match(main, /\{ value: "frostbite", label: "Frostbite" \},\s*\{ value: "eventHorizon", label: "Event Horizon" \}/);
+  assert.match(main, /eventHorizon: "Event Horizon"/);
+  assert.match(main, /selectedTheme === "eventHorizon"\) \{\s*return buildEventHorizonMenuItems\(\);/);
+  assert.match(main, /function buildEventHorizonMenuItems\(\)[\s\S]*?radioGroup\("Horizon Scale", "horizonScale"/);
+  const renderer = read("renderer.js");
+  assert.match(renderer, /window\.ParalineEventHorizon \|\| \{\}/);
+  assert.match(renderer, /themeId === "eventHorizon" && drawEventHorizon/);
+  assert.match(renderer, /themeId === "eventHorizon" && getEventHorizonAudioMultiplier/);
+  assert.match(renderer, /themeId === "eventHorizon"[^)]*\) \{\s*return FLOW_FRAME_INTERVAL;/);
+  assert.match(renderer, /"polaris", "frostbite", "eventHorizon"[^\]]*\]\.includes\(themeId\)/);
+  assert.match(renderer, /label: "Frostbite",[\s\S]*?\n  \},\r?\n  eventHorizon: \{\s*label: "Event Horizon"/);
+  assert.match(renderer, /eventHorizon: \{\s*\.\.\.visualizerState\.eventHorizon,\s*\.\.\.\(nextSettings\?\.eventHorizon \|\| \{\}\)/);
+  assert.match(read("settings.js"), /eventHorizon: \{\s*colorStyle: \{ label: "Color Style", options: \["gargantua", "singularity", "crimsonNova", "monolith", "custom"\] \},\s*edgeMode: \{ label: "Edge Mode", options: \["bottom", "top", "both"\] \},\s*horizonScale: \{ label: "Horizon Scale", options: \["subtle", "medium", "grand"\] \}/);
+  assert.match(read("index.html"), /themes\/frostbite\.js" defer><\/script>\s*<script src="themes\/eventHorizon\.js" defer><\/script>[\s\S]*rendererLoop\.js/);
+});
+
+test("settingsStore - eventHorizon validates enums, sliders and custom colors", () => {
+  const horizon = (input) => sanitizeSettings({ eventHorizon: input }).eventHorizon;
+  for (const colorStyle of ["gargantua", "singularity", "crimsonNova", "monolith", "custom"]) assert.strictEqual(horizon({ colorStyle }).colorStyle, colorStyle);
+  for (const edgeMode of ["bottom", "top", "both"]) assert.strictEqual(horizon({ edgeMode }).edgeMode, edgeMode);
+  for (const horizonScale of ["subtle", "medium", "grand"]) assert.strictEqual(horizon({ horizonScale }).horizonScale, horizonScale);
+  for (const sensitivity of ["low", "medium", "high", "custom"]) assert.strictEqual(horizon({ sensitivity }).sensitivity, sensitivity);
+  for (const motionStyle of ["calm", "balanced", "energetic", "custom"]) assert.strictEqual(horizon({ motionStyle }).motionStyle, motionStyle);
+  for (const glowStrength of ["soft", "medium", "strong", "custom"]) assert.strictEqual(horizon({ glowStrength }).glowStrength, glowStrength);
+  const invalid = horizon({ colorStyle: "neon", edgeMode: "sides", horizonScale: "huge", sensitivity: 4, motionStyle: "warp", glowStrength: null });
+  assert.deepStrictEqual(
+    [invalid.colorStyle, invalid.edgeMode, invalid.horizonScale, invalid.sensitivity, invalid.motionStyle, invalid.glowStrength],
+    ["gargantua", "bottom", "medium", "medium", "balanced", "medium"]
+  );
+  assert.deepStrictEqual(sanitizeSettings({ eventHorizon: "broken" }).eventHorizon, sanitizeSettings({}).eventHorizon);
+  assert.strictEqual("density" in horizon({ density: "high" }), false, "no density setting");
+  assert.strictEqual(horizon({ customSensitivity: 0 }).customSensitivity, 1);
+  assert.strictEqual(horizon({ customSensitivity: 500 }).customSensitivity, 100);
+  assert.strictEqual(horizon({ customSpeed: 0 }).customSpeed, 1);
+  assert.strictEqual(horizon({ customSpeed: 250 }).customSpeed, 100);
+  assert.strictEqual(horizon({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(horizon({ customGlow: "45" }).customGlowStrength, 45);
+  const defaults = ["#fff7ed", "#f59e0b", "#ea580c"];
+  assert.deepStrictEqual(horizon({ customColors: ["#ffffff", "#22d3ee", "#6366f1"] }).customColors, ["#ffffff", "#22d3ee", "#6366f1"]);
+  assert.deepStrictEqual(horizon({ customColors: ["#ffffff", "#22d3ee"] }).customColors, defaults);
+  assert.deepStrictEqual(horizon({ customColors: ["#ffffff", "plasma", "#6366f1"] }).customColors, defaults);
+});
+
+
+test("settingsStore - liquidChrome defaults, registration and wiring", () => {
+  const expected = {
+    colorStyle: "iridescent",
+    edgeMode: "bottom",
+    borderThickness: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    bodyOpacity: "soft",
+    customColors: ["#f8fafc", "#67e8f9", "#c084fc"],
+    customThickness: 4,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30,
+    customBodyOpacity: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().liquidChrome, expected);
+  assert.deepStrictEqual(createThemeDefaults().liquidChrome, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).liquidChrome, expected);
+  assert.ok(Object.isFrozen(DEFAULT_SETTINGS.liquidChrome) && Object.isFrozen(DEFAULT_SETTINGS.liquidChrome.customColors));
+  const first = createDefaultSettings();
+  first.liquidChrome.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().liquidChrome.customColors[0], "#f8fafc");
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "liquidChrome" }).selectedTheme, "liquidChrome");
+  assert.strictEqual(sanitizeSettings({ dualTheme: { enabled: true, secondaryTheme: "liquidChrome", opacity: 0.5 } }).dualTheme.secondaryTheme, "liquidChrome");
+  const automation = sanitizeSettings({ themeAutomation: { enabled: true, dayTheme: "liquidChrome", nightTheme: "liquidChrome" } }).themeAutomation;
+  assert.deepStrictEqual([automation.dayTheme, automation.nightTheme], ["liquidChrome", "liquidChrome"]);
+
+  const root = path.join(__dirname, "..");
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+  const html = read("settings.html");
+  for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
+    const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
+    const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepStrictEqual(values.slice(-2), ["bloodlines", "liquidChrome"], id);
+  }
+  const main = read("main.js");
+  assert.match(main, /const themes = \[[^\]]*"bloodlines", "liquidChrome"\];/);
+  assert.match(main, /\{ value: "bloodlines", label: "Bloodlines" \},\s*\{ value: "liquidChrome", label: "Liquid Chrome" \}/);
+  assert.match(main, /liquidChrome: "Liquid Chrome"/);
+  assert.match(main, /selectedTheme === "liquidChrome"\) \{\s*return buildLiquidChromeMenuItems\(\);/);
+  assert.match(main, /function buildLiquidChromeMenuItems\(\)[\s\S]*?radioGroup\("Border Thickness", "borderThickness"[\s\S]*?radioGroup\("Body Opacity", "bodyOpacity"/);
+  assert.match(read("renderer.js"), /key: "bodyOpacity",\s*label: "Body Opacity"/);
+  assert.match(read("settings.html"), /id="container-customBodyOpacity"[\s\S]*?id="customBodyOpacity" min="1" max="100" value="30"/);
+  assert.match(read("settings.js"), /bodyOpacity: \{ label: "Body Opacity", options: \["clear", "soft", "medium", "solid", "custom"\] \}/);
+  assert.match(read("settings.js"), /customBodyOpacity/);
+  const renderer = read("renderer.js");
+  assert.match(renderer, /window\.ParalineLiquidChrome \|\| \{\}/);
+  assert.match(renderer, /themeId === "liquidChrome" && drawLiquidChrome/);
+  assert.match(renderer, /themeId === "liquidChrome" && getLiquidChromeAudioMultiplier/);
+  assert.match(renderer, /themeId === "liquidChrome"\) \{\s*return FLOW_FRAME_INTERVAL;/);
+  assert.match(renderer, /"liquidChrome"\]\.includes\(themeId\)/);
+  assert.match(renderer, /"liquidChrome"\]\.includes\(visualizerState\.selectedTheme\)/);
+  assert.match(renderer, /liquidChrome: \{\s*label: "Liquid Chrome",\s*settingsHeader: "Liquid Chrome Settings"/);
+  assert.match(renderer, /liquidChrome: \{\s*\.\.\.visualizerState\.liquidChrome,\s*\.\.\.\(nextSettings\?\.liquidChrome \|\| \{\}\)/);
+  assert.match(read("settings.js"), /liquidChrome: \{\s*colorStyle: \{ label: "Color Style", options: \["iridescent", "mercury", "obsidianChrome", "roseTitanium", "custom"\] \},\s*edgeMode: \{ label: "Edge Mode", options: \["bottom", "top", "both", "sides"\] \},\s*borderThickness: \{ label: "Border Thickness", options: \["thin", "medium", "thick", "custom"\] \}/);
+  assert.match(read("index.html"), /themes\/liquidChrome\.js" defer><\/script>[\s\S]*rendererLoop\.js/);
+});
+
+test("settingsStore - liquidChrome validates enums, sliders and custom colors", () => {
+  const chrome = (input) => sanitizeSettings({ liquidChrome: input }).liquidChrome;
+  for (const colorStyle of ["iridescent", "mercury", "obsidianChrome", "roseTitanium", "custom"]) assert.strictEqual(chrome({ colorStyle }).colorStyle, colorStyle);
+  for (const edgeMode of ["bottom", "top", "both", "sides"]) assert.strictEqual(chrome({ edgeMode }).edgeMode, edgeMode);
+  for (const borderThickness of ["thin", "medium", "thick", "custom"]) assert.strictEqual(chrome({ borderThickness }).borderThickness, borderThickness);
+  for (const motionStyle of ["calm", "balanced", "energetic", "custom"]) assert.strictEqual(chrome({ motionStyle }).motionStyle, motionStyle);
+  for (const sensitivity of ["low", "medium", "high", "custom"]) assert.strictEqual(chrome({ sensitivity }).sensitivity, sensitivity);
+  for (const glowStrength of ["soft", "medium", "strong", "custom"]) assert.strictEqual(chrome({ glowStrength }).glowStrength, glowStrength);
+  for (const bodyOpacity of ["clear", "soft", "medium", "solid", "custom"]) assert.strictEqual(chrome({ bodyOpacity }).bodyOpacity, bodyOpacity);
+  const invalid = chrome({ colorStyle: "gold", edgeMode: "perimeter", borderThickness: "huge", motionStyle: 3, sensitivity: "max", glowStrength: null, bodyOpacity: "glass" });
+  assert.deepStrictEqual(
+    [invalid.colorStyle, invalid.edgeMode, invalid.borderThickness, invalid.motionStyle, invalid.sensitivity, invalid.glowStrength, invalid.bodyOpacity],
+    ["iridescent", "bottom", "medium", "balanced", "medium", "medium", "soft"]
+  );
+  assert.strictEqual(chrome({ customBodyOpacity: 0 }).customBodyOpacity, 1);
+  assert.strictEqual(chrome({ customBodyOpacity: 500 }).customBodyOpacity, 100);
+  assert.strictEqual(chrome({ customBodyOpacity: "65" }).customBodyOpacity, 65);
+  assert.strictEqual(chrome({ customBodyOpacity: "x" }).customBodyOpacity, 30);
+  assert.deepStrictEqual(sanitizeSettings({ liquidChrome: "broken" }).liquidChrome, sanitizeSettings({}).liquidChrome);
+  assert.strictEqual(chrome({ customThickness: 0 }).customThickness, 1);
+  assert.strictEqual(chrome({ customThickness: 99 }).customThickness, 20);
+  assert.strictEqual(chrome({ customThickness: "8" }).customThickness, 8);
+  assert.strictEqual(chrome({ customSensitivity: 500 }).customSensitivity, 100);
+  assert.strictEqual(chrome({ customSpeed: 0 }).customSpeed, 1);
+  assert.strictEqual(chrome({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(chrome({ customGlow: "45" }).customGlowStrength, 45);
+  const defaults = ["#f8fafc", "#67e8f9", "#c084fc"];
+  assert.deepStrictEqual(chrome({ customColors: ["#ffffff", "#22d3ee", "#6366f1"] }).customColors, ["#ffffff", "#22d3ee", "#6366f1"]);
+  assert.deepStrictEqual(chrome({ customColors: ["#ffffff", "#22d3ee"] }).customColors, defaults);
+  assert.deepStrictEqual(chrome({ customColors: ["#ffffff", "mercury", "#6366f1"] }).customColors, defaults);
 });
