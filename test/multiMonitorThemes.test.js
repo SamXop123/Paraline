@@ -5501,3 +5501,894 @@ test("multiMonitorThemes - frostbite dual-theme layer opacity and band fallback"
   runFrostbiteFrames(polarisTrack(8).map((f) => ({ level: f.level })));
   assert.ok(frostbiteSnapshot().beats >= 6, `${frostbiteSnapshot().beats} beats from the level only`);
 });
+
+// --- Event Horizon ---
+
+// Polaris' transform-aware recording context, plus lineWidth per stroke and
+// gradient endpoints.
+function createHorizonContext() {
+  const ctx = createPolarisContext();
+  const baseStroke = ctx.stroke;
+  ctx.stroke = () => {
+    baseStroke();
+    ctx.ops[ctx.ops.length - 1].lineWidth = ctx.lineWidth;
+  };
+  ctx.saves = 0;
+  ctx.restores = 0;
+  const baseSave = ctx.save;
+  const baseRestore = ctx.restore;
+  ctx.save = () => { ctx.saves += 1; baseSave(); };
+  ctx.restore = () => { ctx.restores += 1; baseRestore(); };
+  const gradient = (kind, args) => ({ kind, args, stops: [], addColorStop(p, c) { this.stops.push([p, c]); } });
+  ctx.createLinearGradient = (...args) => gradient("linear", args);
+  ctx.createRadialGradient = (...args) => gradient("radial", args);
+  return ctx;
+}
+
+function createHorizonQuietContext() {
+  const gradient = () => ({ stops: [], addColorStop(p, c) { this.stops.push([p, c]); } });
+  return { ...createPolarisQuietContext(), createRadialGradient: gradient, createLinearGradient: gradient, translate() {}, scale() {} };
+}
+
+const HORIZON_DEFAULTS = {
+  colorStyle: "gargantua",
+  edgeMode: "bottom",
+  horizonScale: "medium",
+  sensitivity: "medium",
+  motionStyle: "balanced",
+  glowStrength: "medium",
+  suppressedEdges: { left: false, right: false, top: false, bottom: false },
+  isMirrored: false,
+  panoramic: null
+};
+
+function drawHorizonFrame(ctx, overrides = {}) {
+  window.ParalineEventHorizon.drawEventHorizon({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    performanceMode: "quality",
+    ...overrides,
+    settings: { ...HORIZON_DEFAULTS, ...(overrides.settings || {}) }
+  });
+}
+
+function runHorizonFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawHorizonFrame(createHorizonQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+function horizonFrameAfter(frames, settings = {}, performanceMode = "quality", size = {}) {
+  loadTheme("eventHorizon.js");
+  const time = runHorizonFrames(frames.slice(0, -1), 0, settings, performanceMode, size);
+  const last = frames[frames.length - 1];
+  const ctx = createHorizonContext();
+  drawHorizonFrame(ctx, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands, settings, performanceMode, ...size });
+  return ctx;
+}
+
+const horizonSnapshot = () => window.ParalineEventHorizon.getEventHorizonSnapshot();
+const horizonSilence = (count) => Array.from({ length: count }, () => ({ level: 0, bands: { bass: 0, mids: 0, highs: 0 } }));
+const stopAlpha = (stop) => Number(/,\s*([\d.]+)\)$/.exec(stop[1])[1]);
+
+// Splits a frame into its five passes (per edge, in draw order).
+function horizonPasses(ctx) {
+  const shadowAt = ctx.ops.findIndex((op) => op.type === "fill" && op.fillStyle && op.fillStyle.kind === "linear" && op.fillStyle.stops[0][1].startsWith("rgba(2, 4, 10"));
+  const shadows = ctx.ops.filter((op) => op.type === "fill" && op.fillStyle && op.fillStyle.kind === "linear" && op.fillStyle.stops[0][1].startsWith("rgba(2, 4, 10"));
+  const lastShadow = ctx.ops.lastIndexOf(shadows[shadows.length - 1]);
+  const before = ctx.ops.slice(0, shadowAt);
+  const after = ctx.ops.slice(lastShadow + 1);
+  return {
+    halo: ctx.ops.filter((op) => op.type === "fill" && op.fillStyle && op.fillStyle.kind === "radial"),
+    arcHalos: before.filter((op) => op.type === "stroke" && op.lineWidth > 2.4),
+    filaments: before.filter((op) => op.type === "stroke" && op.lineWidth <= 2.4),
+    shadows,
+    bloom: after.filter((op) => op.type === "stroke" && op.lineWidth > 2.4),
+    photon: after.filter((op) => op.type === "stroke" && op.lineWidth <= 2.4),
+    dust: after.filter((op) => op.type === "fill"),
+    shadowAt,
+    index: (op) => ctx.ops.indexOf(op)
+  };
+}
+
+test("multiMonitorThemes - eventHorizon draws five layered vector passes without shadowBlur", () => {
+  const ctx = horizonFrameAfter(polarisTrack(8.1));
+  assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.shadowBlur, 0);
+  assert.strictEqual(ctx.saves, ctx.restores, "every save is restored");
+  const p = horizonPasses(ctx);
+  for (const name of ["halo", "arcHalos", "filaments", "shadows", "bloom", "photon", "dust"]) assert.ok(p[name].length > 0, name);
+  // Back to front: halo, arcs (halo strokes before filaments), shadow, photon ring, dust.
+  const at = (ops) => ops.map(p.index);
+  assert.ok(Math.max(...at(p.halo)) < Math.min(...at(p.arcHalos)));
+  assert.ok(Math.max(...at(p.arcHalos)) < Math.min(...at(p.filaments)));
+  assert.ok(Math.max(...at(p.filaments)) < p.shadowAt);
+  assert.ok(Math.max(...at(p.bloom)) < Math.min(...at(p.photon)));
+  assert.ok(Math.max(...at(p.photon)) < Math.min(...at(p.dust)));
+
+  // Low-contrast ranges.
+  for (const op of p.halo) assert.ok(op.globalAlpha >= 0.05 && op.globalAlpha <= 0.18, `halo ${op.globalAlpha}`);
+  for (const op of p.halo) assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0, "halo fades out");
+  for (const op of p.arcHalos) assert.ok(op.globalAlpha <= 0.22 + 1e-9, `arc halo ${op.globalAlpha}`);
+  assert.ok(p.arcHalos.some((op) => op.globalAlpha >= 0.06));
+  for (const op of p.filaments) {
+    assert.ok(op.lineWidth >= 1 - 1e-9 && op.lineWidth <= 2.4 + 1e-9, `filament width ${op.lineWidth}`);
+    assert.ok(op.globalAlpha >= 0.35 - 1e-9 && op.globalAlpha <= 0.85 + 1e-9, `filament alpha ${op.globalAlpha}`);
+  }
+  for (const op of p.shadows) {
+    assert.ok(op.globalAlpha >= 0.72 && op.globalAlpha <= 0.88, `shadow ${op.globalAlpha}`);
+    assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0, "shadow fades to clear at the bezel");
+    // The gradient runs from the dome top down to the bezel.
+    assert.ok(op.fillStyle.args[1] < op.fillStyle.args[3] && Math.abs(op.fillStyle.args[3] - 1080) < 1e-6);
+  }
+  for (const op of p.photon) assert.ok(op.lineWidth >= 1.2 - 1e-9 && op.lineWidth <= 2.2 + 1e-9, `photon ${op.lineWidth}`);
+  for (const op of p.bloom) assert.ok(op.lineWidth >= 4 && op.lineWidth <= 5.5, `bloom ${op.lineWidth}`);
+
+  // Relativistic Doppler asymmetry: the filaments are brighter on the side
+  // the plasma orbits toward (the gradient's far end).
+  for (const op of p.filaments) {
+    const stops = op.strokeStyle.stops;
+    const near = (u) => stops.reduce((best, s) => (Math.abs(s[0] - u) < Math.abs(best[0] - u) ? s : best));
+    assert.ok(op.strokeStyle.args[2] > op.strokeStyle.args[0], "bright side on the right");
+    assert.ok(stopAlpha(near(0.76)) > stopAlpha(near(0.24)) * 1.15, "Doppler bright side");
+    assert.strictEqual(stopAlpha(stops[0]), 0);
+    assert.strictEqual(stopAlpha(stops[stops.length - 1]), 0, "fades at the flanks");
+  }
+});
+
+test("multiMonitorThemes - eventHorizon scales its passes with the performance mode", () => {
+  const silentFrame = (mode) => horizonPasses(horizonFrameAfter(horizonSilence(120), {}, mode));
+  const counts = ["quality", "balanced", "performance"].map((mode) => {
+    const p = silentFrame(mode);
+    return { arcs: p.filaments.length, halos: p.arcHalos.length, photon: p.photon.length + p.bloom.length, halo: p.halo.length };
+  });
+  assert.deepStrictEqual(counts.map((c) => c.arcs), [3, 2, 1]);
+  assert.deepStrictEqual(counts.map((c) => c.halos), [6, 4, 1]);
+  assert.ok(counts.every((c) => c.photon === 2 && c.halo === 1), "photon ring and lensing halo in every mode");
+  const motes = (mode) => horizonPasses(horizonFrameAfter(polarisTrack(6, { hats: false }), {}, mode)).dust.reduce((n, op) => n + op.path.length / 3, 0);
+  assert.ok(motes("quality") > motes("balanced") && motes("balanced") > 0, `motes ${motes("quality")} / ${motes("balanced")}`);
+  assert.strictEqual(motes("performance"), 0, "no orbital dust in performance mode");
+});
+
+test("multiMonitorThemes - eventHorizon keeps the centre of the screen clear", () => {
+  const { getEventHorizonLayout } = window.ParalineEventHorizon;
+  loadTheme("eventHorizon.js");
+  const extents = ["subtle", "medium", "grand"].map((horizonScale) => getEventHorizonLayout({ horizonScale }, 1920, 1080)[0].extent);
+  assert.deepStrictEqual(extents.map((e) => Math.round(e * 10) / 10), [97.2, 140.4, 183.6]);
+  const both = getEventHorizonLayout({ edgeMode: "both", horizonScale: "grand" }, 1920, 1080);
+  assert.deepStrictEqual(both.map((e) => e.screen), ["bottom", "top"]);
+  assert.ok(both.every((e) => Math.abs(e.extent - 129.6) < 1e-6), "both edges: 12% each, the central 76% clear");
+
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160], [800, 600]]) {
+    for (const horizonScale of ["subtle", "medium", "grand"]) {
+      for (const edgeMode of ["bottom", "top", "both"]) {
+        const settings = { horizonScale, edgeMode, glowStrength: "strong", sensitivity: "high", motionStyle: "energetic" };
+        loadTheme("eventHorizon.js");
+        let time = runHorizonFrames(polarisTrack(5, { loud: 1.5 }), 0, settings, "quality", { width, height });
+        const layout = getEventHorizonLayout(settings, width, height, "quality");
+        const extent = layout[0].extent;
+        const fraction = { subtle: 0.09, medium: 0.13, grand: 0.17 }[horizonScale];
+        assert.ok(extent <= height * (edgeMode === "both" ? Math.min(fraction, 0.12) : fraction) + 1e-6);
+        for (let i = 0; i < 3; i++) {
+          const ctx = createHorizonContext();
+          drawHorizonFrame(ctx, { time: (time += 1 / 60), smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 }, settings, width, height });
+          for (const op of ctx.ops) {
+            const pad = op.type === "stroke" ? op.lineWidth / 2 : 0;
+            for (const [, y] of op.path) {
+              const depth = edgeMode === "top" ? y : edgeMode === "bottom" ? height - y : Math.min(y, height - y);
+              assert.ok(depth + pad <= extent + 0.5 || depth < -pad, `${width}x${height} ${horizonScale} ${edgeMode}: ${op.type} at depth ${depth.toFixed(1)} > ${extent.toFixed(1)}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  // Layout: dome, then lensing and accretion arcs, all inside the extent.
+  for (const edge of getEventHorizonLayout({}, 1920, 1080, "quality")) {
+    assert.ok(edge.centerDepth < 0, "the hole's centre lies below the bezel");
+    assert.ok(edge.domePeak < edge.arcs[0].peak && edge.arcs[0].peak < edge.arcs[1].peak && edge.arcs[1].peak < edge.arcs[2].peak);
+    assert.ok(edge.arcs[2].peak < edge.extent && edge.haloReach <= edge.extent);
+    assert.ok(edge.arcs.every((arc) => arc.rx > edge.radius), "arcs wrap around the dome");
+    assert.strictEqual(edge.centerX, 960);
+  }
+});
+
+test("multiMonitorThemes - eventHorizon breathes with the level and fires a shockwave on kicks", () => {
+  loadTheme("eventHorizon.js");
+  runHorizonFrames(horizonSilence(300));
+  const silent = horizonSnapshot();
+  assert.strictEqual(silent.beats, 0);
+  assert.ok(silent.lift < 0.05);
+  const quietHalo = horizonPasses(horizonFrameAfter(horizonSilence(300))).halo[0].globalAlpha;
+  const loudHalo = horizonPasses(horizonFrameAfter(polarisTrack(8.45, { loud: 1.3 }))).halo[0].globalAlpha;
+  assert.ok(loudHalo > quietHalo * 1.4, `halo ${quietHalo.toFixed(3)} -> ${loudHalo.toFixed(3)}`);
+  const { getEventHorizonLayout } = window.ParalineEventHorizon;
+  assert.ok(getEventHorizonLayout({}, 1920, 1080, "quality", 1)[0].arcs[0].peak > getEventHorizonLayout({}, 1920, 1080, "quality", 0)[0].arcs[0].peak + 5, "lensing height breathes");
+
+  // Beats: one per kick, each launching a shockwave that runs outward.
+  loadTheme("eventHorizon.js");
+  let time = runHorizonFrames(polarisTrack(4));
+  const before = horizonSnapshot().beats;
+  const spreads = [];
+  for (const frame of polarisTrack(12).slice(240)) {
+    time = runHorizonFrames([frame], time);
+    const s = horizonSnapshot();
+    if (s.ripples.length) spreads.push(s.ripples[s.ripples.length - 1].age);
+  }
+  const beats = horizonSnapshot().beats - before;
+  assert.ok(beats >= 13 && beats <= 20, `${beats} beats for 16 kicks`);
+  assert.ok(horizonSnapshot().ripples.length <= 3);
+
+  // The photon ring flares on the kick and settles between kicks (no strobing).
+  const ring = (seconds) => {
+    const p = horizonPasses(horizonFrameAfter(polarisTrack(seconds)));
+    return { width: p.photon[0].lineWidth, alpha: p.photon[0].globalAlpha };
+  };
+  const kick = ring(8.08);
+  const between = ring(8.45);
+  assert.ok(kick.width > between.width * 1.15 && kick.alpha > between.alpha, `ring ${JSON.stringify(kick)} vs ${JSON.stringify(between)}`);
+  // Flare changes gradually frame to frame.
+  loadTheme("eventHorizon.js");
+  time = 0;
+  const flares = [];
+  for (const frame of polarisTrack(8)) {
+    time = runHorizonFrames([frame], time);
+    flares.push(horizonSnapshot().flare);
+  }
+  const steps = flares.slice(1).map((v, i) => Math.abs(v - flares[i]));
+  assert.ok(Math.max(...steps) < 0.25, `largest flare step ${Math.max(...steps).toFixed(3)}`);
+
+  // The shockwave: light bands leave the apex and travel to the flanks, and
+  // an extra arc expands outward.
+  const bandPeak = (seconds) => {
+    const p = horizonPasses(horizonFrameAfter(polarisTrack(seconds)));
+    const stops = p.photon[0].strokeStyle.stops.filter((s) => s[0] > 0.5);
+    return stops.reduce((best, s) => (stopAlpha(s) > stopAlpha(best) ? s : best))[0];
+  };
+  assert.ok(bandPeak(8.3) > bandPeak(8.1), "the light runs outward along the ring");
+  const extraArcs = (seconds) => horizonPasses(horizonFrameAfter(polarisTrack(seconds))).arcHalos.length;
+  assert.ok(extraArcs(8.15) > 6, "a shockwave arc joins the accretion halos");
+
+  // A steady tone never triggers the shockwave.
+  loadTheme("eventHorizon.js");
+  runHorizonFrames(polarisTrack(10, { kicks: false, hats: false, melody: false }));
+  assert.strictEqual(horizonSnapshot().beats, 0);
+  assert.strictEqual(horizonSnapshot().ripples.length, 0);
+});
+
+test("multiMonitorThemes - eventHorizon mids drive the plasma flow, highs ignite glints", () => {
+  const flowOver = (settings, frames) => {
+    loadTheme("eventHorizon.js");
+    runHorizonFrames(frames.slice(0, 180), 0, settings);
+    const start = horizonSnapshot().flow;
+    runHorizonFrames(frames.slice(180), 3, settings);
+    return horizonSnapshot().flow - start;
+  };
+  const steady = Array.from({ length: 480 }, () => ({ level: 0.4, bands: { bass: 0.3, mids: 0.3, highs: 0.2 } }));
+  const rising = steady.map((f, i) => (i < 180 ? f : { level: 0.4, bands: { bass: 0.3, mids: 0.3 + 0.0015 * (i - 180), highs: 0.2 } }));
+  assert.ok(flowOver({}, rising) > flowOver({}, steady) * 1.2, "mids speed up the orbit");
+  assert.ok(flowOver({}, steady) > 0, "the plasma never stops");
+  assert.ok(flowOver({ motionStyle: "energetic" }, steady) > flowOver({ motionStyle: "calm" }, steady) * 2);
+  assert.ok(Math.abs(flowOver({ motionStyle: "custom", customSpeed: 30 }, steady) - flowOver({}, steady)) < 1e-9);
+
+  const sparkles = (hats) => {
+    loadTheme("eventHorizon.js");
+    runHorizonFrames(polarisTrack(8, { hats }));
+    return horizonSnapshot().sparkles;
+  };
+  assert.ok(sparkles(true) >= 8, `${sparkles(true)} treble transients`);
+  assert.ok(sparkles(false) <= 1);
+  // Glints show up as sparkle fills on the rim.
+  loadTheme("eventHorizon.js");
+  let time = 0;
+  let glintFills = 0;
+  for (const frame of polarisTrack(6)) {
+    const ctx = createHorizonContext();
+    drawHorizonFrame(ctx, { time: (time += 1 / 60), smoothedLevel: frame.level, audioBands: frame.bands });
+    glintFills += ctx.ops.filter((op) => op.type === "fill" && op.path.length === 8).length;
+  }
+  assert.ok(glintFills > 20, `${glintFills} glint fills`);
+});
+
+test("multiMonitorThemes - eventHorizon palettes, glow and sensitivity", () => {
+  loadTheme("eventHorizon.js");
+  const { getEventHorizonAudioMultiplier, getEventHorizonPalette } = window.ParalineEventHorizon;
+  const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  assert.deepStrictEqual(getEventHorizonPalette({}).map(hex), ["#fff7ed", "#f59e0b", "#ea580c"]);
+  assert.deepStrictEqual(getEventHorizonPalette({ colorStyle: "singularity" }).map(hex), ["#ecfeff", "#22d3ee", "#6366f1"]);
+  assert.deepStrictEqual(getEventHorizonPalette({ colorStyle: "crimsonNova" }).map(hex), ["#fff1f2", "#e11d48", "#9f1239"]);
+  assert.deepStrictEqual(getEventHorizonPalette({ colorStyle: "monolith" }).map(hex), ["#f8fafc", "#94a3b8", "#3b82f6"]);
+  assert.deepStrictEqual(getEventHorizonPalette({ colorStyle: "nope" }), getEventHorizonPalette({}));
+  const custom = getEventHorizonPalette({ colorStyle: "custom", customColors: ["#ff0000", "#00ff00", "#0000ff"] });
+  assert.deepStrictEqual(custom.slice(1).map(hex), ["#00ff00", "#0000ff"]);
+  assert.ok(custom[0][0] === 255 && custom[0][1] > 40 && custom[0][1] < 90, "photon core lifted toward white");
+  const partial = getEventHorizonPalette({ colorStyle: "custom", customColors: ["#ff0000", "plasma", "#0000ff"] });
+  assert.deepStrictEqual(partial.slice(1).map(hex), ["#800080", "#0000ff"], "invalid entries dropped");
+  for (const customColors of [["x", 2, null], "#fff", undefined]) {
+    assert.deepStrictEqual(getEventHorizonPalette({ colorStyle: "custom", customColors }), getEventHorizonPalette({}));
+  }
+
+  assert.deepStrictEqual(["low", "medium", "high"].map((sensitivity) => getEventHorizonAudioMultiplier({ sensitivity })), [2.2, 3.0, 4.2]);
+  assert.ok(Math.abs(getEventHorizonAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6) < 1e-9);
+  assert.strictEqual(getEventHorizonAudioMultiplier({}), 3.0);
+
+  const glow = (settings) => horizonPasses(horizonFrameAfter(polarisTrack(3), settings)).arcHalos.reduce((s, op) => s + op.globalAlpha, 0);
+  assert.ok(glow({ glowStrength: "soft" }) < glow({}) && glow({}) < glow({ glowStrength: "strong" }));
+  assert.ok(Math.abs(glow({ glowStrength: "custom", customGlowStrength: 30 }) - glow({})) < 1e-9);
+});
+
+test("multiMonitorThemes - eventHorizon respects seams, mirroring and panoramic spans", () => {
+  loadTheme("eventHorizon.js");
+  const { getEventHorizonLayout } = window.ParalineEventHorizon;
+  // Suppressed seams.
+  assert.strictEqual(horizonFrameAfter(polarisTrack(2), { suppressedEdges: { bottom: true } }).ops.length, 0);
+  const stacked = getEventHorizonLayout({ edgeMode: "both", suppressedEdges: { top: true } }, 1920, 1080);
+  assert.deepStrictEqual(stacked.map((e) => e.screen), ["bottom"]);
+  assert.ok(Math.abs(stacked[0].extent - 140.4) < 1e-6, "a single remaining edge gets the full extent");
+  const topOnly = horizonFrameAfter(polarisTrack(3), { edgeMode: "both", suppressedEdges: { bottom: true } });
+  assert.ok(topOnly.ops.every((op) => op.path.every(([, y]) => y <= 200)), "only the top edge draws");
+
+  // Mirroring is an exact horizontal flip: Doppler side and orbit direction too.
+  const plain = horizonFrameAfter(polarisTrack(5));
+  const mirrored = horizonFrameAfter(polarisTrack(5), { isMirrored: true });
+  assert.strictEqual(mirrored.ops.length, plain.ops.length);
+  let maxError = 0;
+  plain.ops.forEach((op, i) => {
+    const other = mirrored.ops[i];
+    assert.ok(Math.abs(other.globalAlpha - op.globalAlpha) < 1e-9, `op ${i}`);
+    if (op.type !== "stroke") return;
+    op.path.forEach(([x, y], j) => {
+      maxError = Math.max(maxError, Math.abs(other.path[j][0] - (1920 - x)), Math.abs(other.path[j][1] - y));
+    });
+    assert.ok(Math.abs(other.strokeStyle.args[0] - (1920 - op.strokeStyle.args[0])) < 1e-6, "gradient flipped");
+  });
+  assert.ok(maxError < 1e-6, `mirror error ${maxError}`);
+  const filament = horizonPasses(mirrored).filaments[0];
+  assert.ok(filament.strokeStyle.args[2] < filament.strokeStyle.args[0], "mirrored: bright side on the left");
+  const moteCenters = (ctx) => horizonPasses(ctx).dust.filter((op) => op.path.length % 3 === 0 && op.path.length !== 8)
+    .flatMap((op) => op.path.filter((_, i) => i % 3 === 1).map((pt, k) => (pt[0] + op.path[k * 3 + 2][0]) / 2)).sort((a, b) => a - b);
+  const a = moteCenters(plain);
+  const b = moteCenters(mirrored).map((x) => 1920 - x).sort((p, q) => p - q);
+  assert.strictEqual(a.length, b.length);
+  a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-6, "orbit mirrored"));
+
+  // Panoramic span: one black hole centred on the whole span.
+  const span = (xOffset, extra = {}) => getEventHorizonLayout({ panoramic: { enabled: true, xOffset, spanWidth: 5760, ...extra } }, 1920, 1080)[0];
+  assert.deepStrictEqual([0, 1920, 3840].map((x) => span(x).centerX), [2880, 960, -960]);
+  assert.ok(Math.abs(span(1920).radius - 5760 * 0.34) < 1e-6, "sized to the span");
+  assert.strictEqual(getEventHorizonLayout({ isMirrored: true, panoramic: { enabled: true, xOffset: 0, spanWidth: 5760 } }, 1920, 1080)[0].centerX, 1920 - 2880);
+  assert.strictEqual(span(0, { orientation: "vertical" }).centerX, 960, "vertical stacks stay centred");
+  assert.strictEqual(getEventHorizonLayout({ panoramic: { enabled: true, xOffset: 1920 } }, 1920, 1080)[0].centerX, 960, "no span width: centred");
+  // Seam continuity: the dome rim meets at the shared edge of two displays.
+  const left = horizonPasses(horizonFrameAfter(horizonSilence(60), { panoramic: { enabled: true, xOffset: 0, spanWidth: 3840 } })).photon[0];
+  const right = horizonPasses(horizonFrameAfter(horizonSilence(60), { panoramic: { enabled: true, xOffset: 1920, spanWidth: 3840 } })).photon[0];
+  const yAt = (op, x) => {
+    for (let i = 1; i < op.path.length; i++) {
+      const [x0, y0] = op.path[i - 1];
+      const [x1, y1] = op.path[i];
+      if ((x0 - x) * (x1 - x) <= 0 && x0 !== x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+    return null;
+  };
+  assert.ok(Math.abs(yAt(left, 1920) - yAt(right, 0)) < 0.5, "seamless across the seam");
+});
+
+test("multiMonitorThemes - eventHorizon freezes on pause, survives clock resets and layers", () => {
+  loadTheme("eventHorizon.js");
+  let time = runHorizonFrames(polarisTrack(6));
+  const first = createHorizonContext();
+  drawHorizonFrame(first, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.9, mids: 0.6, highs: 0.8 } });
+  const frozen = horizonSnapshot();
+  const shape = (ctx) => JSON.stringify(ctx.ops.map((op) => [op.globalAlpha, op.path]));
+  for (let i = 0; i < 3; i++) {
+    const again = createHorizonContext();
+    drawHorizonFrame(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+    assert.strictEqual(shape(again), shape(first));
+    assert.deepStrictEqual(horizonSnapshot(), frozen);
+  }
+  drawHorizonFrame(createHorizonQuietContext(), { time: NaN, smoothedLevel: 1 });
+  assert.deepStrictEqual(horizonSnapshot(), frozen);
+  drawHorizonFrame(createHorizonQuietContext(), { time: 0.5, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(horizonSnapshot().simTime - frozen.simTime - 1 / 60) < 1e-9, "clock reset: one small step");
+  const reset = horizonSnapshot().simTime;
+  drawHorizonFrame(createHorizonQuietContext(), { time: 90, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(horizonSnapshot().simTime - reset - 0.05) < 1e-9, "long gaps are capped");
+
+  // Dual Theme layer: every pass's alpha scales with the layer opacity.
+  const frames = polarisTrack(5);
+  const last = frames[frames.length - 1];
+  loadTheme("eventHorizon.js");
+  let t = runHorizonFrames(frames);
+  const direct = createHorizonContext();
+  drawHorizonFrame(direct, { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  loadTheme("eventHorizon.js");
+  t = runHorizonFrames(frames);
+  const target = createHorizonContext();
+  drawHorizonFrame(createLayerProxy(target, 0.5), { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`));
+  assert.strictEqual(target.shadowBlur, 0);
+  assert.strictEqual(target.saves, target.restores);
+
+  // Band fallback: missing or invalid bands follow the level.
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  loadTheme("eventHorizon.js");
+  runHorizonFrames(Array.from({ length: 240 }, () => ({ level: 0.5 })));
+  let s = horizonSnapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+  loadTheme("eventHorizon.js");
+  runHorizonFrames(Array.from({ length: 240 }, () => ({ level: 0.2, bands: { bass: 0.8, mids: NaN, highs: "x" } })));
+  s = horizonSnapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+  loadTheme("eventHorizon.js");
+  runHorizonFrames(polarisTrack(8).map((f) => ({ level: f.level })));
+  assert.ok(horizonSnapshot().beats >= 6, `${horizonSnapshot().beats} beats from the level only`);
+});
+
+// --- Liquid Chrome ---
+
+function createChromeContext() {
+  const ctx = createHorizonContext();
+  ctx.quadraticCurveTo = (cx, cy, x, y) => { ctx.lineTo(cx, cy); ctx.lineTo(x, y); };
+  return ctx;
+}
+
+function createChromeQuietContext() {
+  return { ...createHorizonQuietContext(), quadraticCurveTo() {} };
+}
+
+const CHROME_DEFAULTS = {
+  colorStyle: "iridescent",
+  edgeMode: "bottom",
+  borderThickness: "medium",
+  motionStyle: "balanced",
+  sensitivity: "medium",
+  glowStrength: "medium",
+  suppressedEdges: { left: false, right: false, top: false, bottom: false },
+  isMirrored: false,
+  panoramic: null
+};
+
+function drawChromeFrame(ctx, overrides = {}) {
+  window.ParalineLiquidChrome.drawLiquidChrome({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    performanceMode: "quality",
+    ...overrides,
+    settings: { ...CHROME_DEFAULTS, ...(overrides.settings || {}) }
+  });
+}
+
+function runChromeFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawChromeFrame(createChromeQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+function chromeFrameAfter(frames, settings = {}, performanceMode = "quality", size = {}) {
+  loadTheme("liquidChrome.js");
+  const time = runChromeFrames(frames.slice(0, -1), 0, settings, performanceMode, size);
+  const last = frames[frames.length - 1];
+  const ctx = createChromeContext();
+  drawChromeFrame(ctx, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands, settings, performanceMode, ...size });
+  return ctx;
+}
+
+const chromeSnapshot = () => window.ParalineLiquidChrome.getLiquidChromeSnapshot();
+const chromeSilence = (count) => Array.from({ length: count }, () => ({ level: 0, bands: { bass: 0, mids: 0, highs: 0 } }));
+
+function chromePasses(ctx) {
+  const specular = `rgba(${window.ParalineLiquidChrome.getLiquidChromePalette(ctx.settings || {}).specular.join(", ")}`;
+  const isSpecular = (op) => op.type === "stroke" && op.strokeStyle.stops.every((s) => s[1].startsWith(specular));
+  const isBody = (op) => op.type === "fill" && op.fillStyle.stops[0][1].startsWith("rgba(8, 12, 20");
+  const strokes = ctx.ops.filter((op) => op.type === "stroke");
+  return {
+    aura: ctx.ops.filter((op) => op.type === "fill" && !isBody(op)),
+    body: ctx.ops.filter(isBody),
+    sheen: strokes.filter((op) => !isSpecular(op)),
+    blooms: strokes.filter((op) => isSpecular(op) && op.lineWidth > 1.8 + 1e-9),
+    rim: strokes.filter((op) => isSpecular(op) && op.lineWidth <= 1.8 + 1e-9),
+    index: (op) => ctx.ops.indexOf(op)
+  };
+}
+
+const chromeDepth = (x, y, width, height, edgeMode) => {
+  if (edgeMode === "bottom") return height - y;
+  if (edgeMode === "top") return y;
+  if (edgeMode === "both") return Math.min(y, height - y);
+  return Math.min(x, width - x);
+};
+
+test("multiMonitorThemes - liquidChrome draws four layered metallic passes without shadowBlur", () => {
+  const ctx = chromeFrameAfter(polarisTrack(8.1));
+  assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.saves, ctx.restores);
+  const p = chromePasses(ctx);
+  for (const name of ["aura", "body", "sheen", "blooms", "rim"]) assert.ok(p[name].length > 0, name);
+  assert.strictEqual(p.aura.length + p.body.length + p.sheen.length + p.blooms.length + p.rim.length, ctx.ops.length);
+  const at = (ops) => ops.map(p.index);
+  assert.ok(Math.max(...at(p.aura)) < Math.min(...at(p.body)));
+  assert.ok(Math.max(...at(p.body)) < Math.min(...at(p.sheen)));
+  assert.ok(Math.max(...at(p.sheen)) < Math.min(...at(p.blooms)));
+  assert.ok(Math.max(...at(p.blooms)) < Math.min(...at(p.rim)));
+
+  for (const op of p.aura) {
+    assert.ok(op.globalAlpha >= 0.03 && op.globalAlpha <= 0.1, `aura ${op.globalAlpha}`);
+    assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0, "feathered");
+  }
+  for (const op of p.body) {
+    const stops = op.fillStyle.stops;
+    // Default Body Opacity is Soft (0.3 of the full dark mirror).
+    assert.ok(stopAlpha(stops[0]) >= 0.55 * 0.3 - 1e-9 && stopAlpha(stops[0]) <= 0.78 * 0.3 + 1e-9, "a light dark-mirror veil at the bezel");
+    assert.ok(stopAlpha(stops[stops.length - 1]) >= 0.22 * 0.3 - 1e-9 && stopAlpha(stops[stops.length - 1]) <= 0.42 * 0.3 + 1e-9, "silver tint at the crest");
+    assert.ok(Math.max(...stops.map(stopAlpha)) <= 0.78 * 0.3 + 1e-9, "never opaque by default");
+    assert.ok(!stops[stops.length - 1][1].startsWith("rgba(8, 12, 20"));
+    assert.strictEqual(op.globalAlpha, 1);
+  }
+  const mainSheen = p.sheen.filter((op) => op.globalAlpha >= 0.1 - 1e-9);
+  assert.ok(mainSheen.length > 0 && p.sheen.every((op) => op.globalAlpha <= 0.3 + 1e-9));
+  for (const op of p.sheen) assert.ok(new Set(op.strokeStyle.stops.map((s) => s[1])).size >= 6, "multi-hue iridescent sheen");
+  for (const op of p.rim) {
+    assert.ok(op.lineWidth >= 0.9 - 1e-9 && op.lineWidth <= 1.8 + 1e-9, `rim width ${op.lineWidth}`);
+    assert.ok(op.globalAlpha >= 0.45 - 1e-9 && op.globalAlpha <= 0.92 + 1e-9, `rim alpha ${op.globalAlpha}`);
+  }
+  // Thinner in quiet zones, thicker and brighter on the crests.
+  const rims = [...p.rim].sort((a, b) => a.lineWidth - b.lineWidth);
+  assert.ok(rims.length >= 2 && rims[rims.length - 1].lineWidth > rims[0].lineWidth && rims[rims.length - 1].globalAlpha > rims[0].globalAlpha);
+  const stops = p.rim[0].strokeStyle.stops.map(stopAlpha);
+  assert.ok(Math.max(...stops) - Math.min(...stops) > 0.2, "highlight varies along the crest");
+});
+
+test("multiMonitorThemes - liquidChrome scales sampling and passes with the performance mode", () => {
+  loadTheme("liquidChrome.js");
+  const samples = ["quality", "balanced", "performance"].map((mode) => window.ParalineLiquidChrome.getLiquidChromeLayout({}, 1920, 1080, mode)[0].samples);
+  assert.deepStrictEqual(samples, [Math.ceil(1920 / 7) + 1, 1920 / 10 + 1, 1920 / 16 + 1]);
+  const counts = ["quality", "balanced", "performance"].map((mode) => {
+    const p = chromePasses(chromeFrameAfter(polarisTrack(3), {}, mode));
+    return { sheen: p.sheen.length, blooms: p.blooms.length, sheenStops: p.sheen[0].strokeStyle.stops.length, bodyStops: p.body[0].fillStyle.stops.length };
+  });
+  assert.deepStrictEqual(counts.map((c) => c.blooms), [2, 1, 1]);
+  assert.deepStrictEqual(counts.map((c) => c.sheen), [2, 2, 1]);
+  assert.deepStrictEqual(counts.map((c) => c.sheenStops), [24, 14, 8]);
+  assert.deepStrictEqual(counts.map((c) => c.bodyStops), [4, 4, 2]);
+});
+
+test("multiMonitorThemes - liquidChrome stays smooth, ambient and within 26-85 px of the bezel", () => {
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160], [800, 600]]) {
+    for (const edgeMode of ["bottom", "top", "both", "sides"]) {
+      for (const thickness of [{ borderThickness: "thick" }, { borderThickness: "custom", customThickness: 20 }]) {
+        const settings = { edgeMode, ...thickness, glowStrength: "strong", sensitivity: "high", motionStyle: "energetic" };
+        loadTheme("liquidChrome.js");
+        let time = runChromeFrames(polarisTrack(5, { loud: 1.5 }), 0, settings, "quality", { width, height });
+        const scale = Math.max(0.75, Math.min(1.3, Math.min(width, height) / 1080));
+        for (const edge of window.ParalineLiquidChrome.getLiquidChromeLayout(settings, width, height, "quality")) {
+          const cross = edge.screen === "top" || edge.screen === "bottom" ? height : width;
+          assert.ok(edge.extent <= 85 * scale + 1e-9 && edge.extent <= cross * 0.11 + 1e-9, "the centre 78% stays clear");
+        }
+        for (let i = 0; i < 2; i++) {
+          const ctx = createChromeContext();
+          drawChromeFrame(ctx, { time: (time += 1 / 60), smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 }, settings, width, height });
+          const extent = window.ParalineLiquidChrome.getLiquidChromeLayout(settings, width, height, "quality")[0].extent;
+          for (const op of ctx.ops) {
+            const pad = op.type === "stroke" ? op.lineWidth / 2 : 0;
+            for (const [x, y] of op.path) {
+              const depth = chromeDepth(x, y, width, height, edgeMode);
+              assert.ok(depth + pad <= extent + 0.5, `${width}x${height} ${edgeMode}: ${op.type} at depth ${depth.toFixed(1)} > ${extent.toFixed(1)}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  // Quiet and thin still keeps a visible meniscus of at least ~26 px.
+  loadTheme("liquidChrome.js");
+  runChromeFrames(chromeSilence(300), 0, { borderThickness: "thin" });
+  const quiet = window.ParalineLiquidChrome.getLiquidChromeLayout({ borderThickness: "thin" }, 1920, 1080, "quality")[0];
+  assert.ok(quiet.meanCrest >= 26 - 1e-9, `quiet crest ${quiet.meanCrest}`);
+  const thick = (settings) => window.ParalineLiquidChrome.getLiquidChromeLayout(settings, 1920, 1080, "quality", 0.5)[0].meanCrest;
+  assert.ok(thick({ borderThickness: "thin" }) < thick({}) && thick({}) < thick({ borderThickness: "thick" }));
+  assert.ok(Math.abs(thick({ borderThickness: "custom", customThickness: 4 }) - thick({})) < 1e-9);
+
+  // Liquid, never jagged: small curvature everywhere, even mid-swell, and
+  // smooth from frame to frame.
+  loadTheme("liquidChrome.js");
+  let time = 0;
+  let previous = null;
+  let maxCurve = 0;
+  let maxStep = 0;
+  for (const frame of polarisTrack(6, { loud: 1.3 })) {
+    time = runChromeFrames([frame], time);
+    const crest = window.ParalineLiquidChrome.getLiquidChromeLayout({}, 1920, 1080, "quality")[0].crest;
+    for (let i = 1; i + 1 < crest.length; i++) maxCurve = Math.max(maxCurve, Math.abs(crest[i + 1] - 2 * crest[i] + crest[i - 1]));
+    if (previous) for (let i = 0; i < crest.length; i++) maxStep = Math.max(maxStep, Math.abs(crest[i] - previous[i]));
+    previous = crest;
+  }
+  assert.ok(maxCurve < 1.2, `largest second difference ${maxCurve.toFixed(2)} px`);
+  assert.ok(maxStep < 3, `largest per-frame change ${maxStep.toFixed(2)} px`);
+});
+
+test("multiMonitorThemes - liquidChrome swells on kicks, glides with mids and glints on highs", () => {
+  // Level: the meniscus swells and the reflection grows.
+  loadTheme("liquidChrome.js");
+  runChromeFrames(chromeSilence(300));
+  const quiet = window.ParalineLiquidChrome.getLiquidChromeLayout({}, 1920, 1080, "quality")[0].meanCrest;
+  const quietAura = chromePasses(chromeFrameAfter(chromeSilence(300))).aura[0].globalAlpha;
+  loadTheme("liquidChrome.js");
+  runChromeFrames(polarisTrack(8, { loud: 1.3 }));
+  const loud = window.ParalineLiquidChrome.getLiquidChromeLayout({}, 1920, 1080, "quality")[0].meanCrest;
+  assert.ok(loud > quiet + 11, `crest ${quiet.toFixed(0)} -> ${loud.toFixed(0)} px`);
+  assert.ok(chromePasses(chromeFrameAfter(polarisTrack(8, { loud: 1.3 }))).aura[0].globalAlpha > quietAura * 1.4);
+
+  // Kicks: one swell each, alternating centre and corners, rolling outward.
+  loadTheme("liquidChrome.js");
+  let time = runChromeFrames(polarisTrack(4));
+  const before = chromeSnapshot().beats;
+  const origins = new Set();
+  for (const frame of polarisTrack(12).slice(240)) {
+    time = runChromeFrames([frame], time);
+    for (const swell of chromeSnapshot().swells) origins.add(swell.fromCenter);
+  }
+  const beats = chromeSnapshot().beats - before;
+  assert.ok(beats >= 13 && beats <= 20, `${beats} beats for 16 kicks`);
+  assert.deepStrictEqual([...origins].sort(), [false, true], "from the centre and from the corners");
+  assert.ok(chromeSnapshot().swells.length <= 4);
+  // A centre swell moves away from the middle over time.
+  const peakFromCenter = (crest, base) => {
+    let best = 0;
+    let at = 0;
+    crest.forEach((d, i) => { if (i < crest.length / 2 && d - base[i] > best) { best = d - base[i]; at = i; } });
+    return { at, best };
+  };
+  loadTheme("liquidChrome.js");
+  runChromeFrames(Array.from({ length: 240 }, () => ({ level: 0.4, bands: { bass: 0.3, mids: 0.3, highs: 0.2 } })));
+  let state = chromeSnapshot();
+  time = 4;
+  const kickFrames = Array.from({ length: 6 }, () => ({ level: 0.5, bands: { bass: 0.9, mids: 0.3, highs: 0.2 } }));
+  for (const frame of kickFrames) { time = runChromeFrames([frame], time); if (chromeSnapshot().beats > state.beats) break; }
+  assert.ok(chromeSnapshot().swells.some((s) => s.fromCenter), "first kick rolls out from the centre");
+  const sampleAt = (frames) => {
+    time = runChromeFrames(frames, time);
+    return window.ParalineLiquidChrome.getLiquidChromeLayout({}, 1920, 1080, "quality")[0].crest;
+  };
+  const hold = (n) => Array.from({ length: n }, () => ({ level: 0.4, bands: { bass: 0.3, mids: 0.3, highs: 0.2 } }));
+  const early = sampleAt(hold(12));
+  const late = sampleAt(hold(20));
+  const early2 = peakFromCenter(early, early.map(() => 0));
+  const late2 = peakFromCenter(late, late.map(() => 0));
+  assert.ok(chromeSnapshot().swells.length > 0);
+  assert.ok(early2.at !== late2.at || early2.best !== late2.best, "the surface moves with the swell");
+  const swell = chromeSnapshot().swells.find((s) => s.fromCenter);
+  assert.ok(swell.age > 0.4 && swell.envelope > 0.1);
+
+  // A steady tone sends no swells.
+  loadTheme("liquidChrome.js");
+  runChromeFrames(polarisTrack(10, { kicks: false, hats: false, melody: false }));
+  assert.strictEqual(chromeSnapshot().beats, 0);
+  assert.strictEqual(chromeSnapshot().swells.length, 0);
+
+  // Mids glide the iridescent spectrum faster.
+  const glide = (frames) => {
+    loadTheme("liquidChrome.js");
+    runChromeFrames(frames.slice(0, 180));
+    const start = chromeSnapshot().sheenPhase;
+    runChromeFrames(frames.slice(180), 3);
+    return chromeSnapshot().sheenPhase - start;
+  };
+  const steady = Array.from({ length: 480 }, () => ({ level: 0.4, bands: { bass: 0.3, mids: 0.3, highs: 0.2 } }));
+  const rising = steady.map((f, i) => (i < 180 ? f : { level: 0.4, bands: { bass: 0.3, mids: 0.3 + 0.0015 * (i - 180), highs: 0.2 } }));
+  assert.ok(glide(rising) > glide(steady) * 1.3, "mids glide the sheen");
+  assert.ok(glide(steady) > 0, "the sheen always drifts");
+  const sheenColors = (frames) => chromePasses(chromeFrameAfter(frames)).sheen[0].strokeStyle.stops.map((s) => s[1]).join("|");
+  assert.notStrictEqual(sheenColors(steady.slice(0, 200)), sheenColors(steady.slice(0, 260)), "the spectrum shifts along the curve");
+
+  // Highs: transients sharpen and brighten the rim.
+  const glints = (hats) => {
+    loadTheme("liquidChrome.js");
+    runChromeFrames(polarisTrack(8, { hats }));
+    return chromeSnapshot().glints;
+  };
+  assert.ok(glints(true) >= 8, `${glints(true)} glints`);
+  assert.ok(glints(false) <= 1);
+  const rimAt = (seconds, hats) => {
+    const p = chromePasses(chromeFrameAfter(polarisTrack(seconds, { hats })));
+    return { alpha: Math.max(...p.rim.map((op) => op.globalAlpha)), bloom: p.blooms[0].lineWidth, glint: chromeSnapshot().glint };
+  };
+  let bright = null;
+  for (let t = 7.0; t < 7.5 && !bright; t += 1 / 60) {
+    if (rimAt(t, true).glint > 0.6) bright = t;
+  }
+  assert.ok(bright, "a hi-hat glint");
+  const sharp = rimAt(bright, true);
+  const calm = rimAt(bright, false);
+  assert.ok(sharp.alpha > calm.alpha && sharp.bloom < calm.bloom, `rim ${JSON.stringify(sharp)} vs ${JSON.stringify(calm)}`);
+});
+
+test("multiMonitorThemes - liquidChrome body opacity is adjustable from clear to solid", () => {
+  loadTheme("liquidChrome.js");
+  const { getLiquidChromeBodyOpacity } = window.ParalineLiquidChrome;
+  assert.deepStrictEqual(["clear", "soft", "medium", "solid"].map((bodyOpacity) => getLiquidChromeBodyOpacity({ bodyOpacity })), [0, 0.3, 0.6, 1]);
+  assert.strictEqual(getLiquidChromeBodyOpacity({}), 0.3, "soft by default");
+  assert.strictEqual(getLiquidChromeBodyOpacity({ bodyOpacity: "weird" }), 0.3);
+  assert.strictEqual(getLiquidChromeBodyOpacity({ bodyOpacity: "custom", customBodyOpacity: 45 }), 0.45);
+  assert.strictEqual(getLiquidChromeBodyOpacity({ bodyOpacity: "custom", customBodyOpacity: 500 }), 1);
+  assert.strictEqual(getLiquidChromeBodyOpacity({ bodyOpacity: "custom", customBodyOpacity: 0 }), 0.01);
+  assert.strictEqual(getLiquidChromeBodyOpacity({ bodyOpacity: "custom" }), 0.3);
+
+  const body = (settings, mode = "quality") => chromePasses(chromeFrameAfter(polarisTrack(3), settings, mode)).body;
+  const strength = (settings) => {
+    const fills = body(settings);
+    return fills.length ? Math.max(...fills[0].fillStyle.stops.map(stopAlpha)) : 0;
+  };
+  // Clear removes the body altogether; the rest of the theme still draws.
+  assert.strictEqual(body({ bodyOpacity: "clear" }).length, 0, "no body at all");
+  const clear = chromePasses(chromeFrameAfter(polarisTrack(3), { bodyOpacity: "clear" }));
+  assert.ok(clear.aura.length > 0 && clear.sheen.length > 0 && clear.rim.length > 0, "the sheen and chrome rim remain");
+  // Soft < Medium < Solid, and Solid is the full dark mirror.
+  const [soft, medium, solid] = ["soft", "medium", "solid"].map((bodyOpacity) => strength({ bodyOpacity }));
+  assert.ok(soft > 0 && soft < medium && medium < solid, `${soft} < ${medium} < ${solid}`);
+  const solidStops = body({ bodyOpacity: "solid" })[0].fillStyle.stops;
+  assert.ok(stopAlpha(solidStops[0]) >= 0.55 && stopAlpha(solidStops[0]) <= 0.78, "Solid: the full dark obsidian mirror at the bezel");
+  assert.ok(stopAlpha(solidStops[solidStops.length - 1]) >= 0.22 && stopAlpha(solidStops[solidStops.length - 1]) <= 0.42);
+  assert.ok(soft <= 0.78 * 0.3 + 1e-9, "Soft stays light enough to see the taskbar through");
+  // The slider is linear and matches the presets.
+  assert.ok(Math.abs(strength({ bodyOpacity: "custom", customBodyOpacity: 30 }) - soft) < 1e-9);
+  assert.ok(Math.abs(strength({ bodyOpacity: "custom", customBodyOpacity: 60 }) - medium) < 1e-9);
+  assert.ok(Math.abs(strength({ bodyOpacity: "custom", customBodyOpacity: 100 }) - solid) < 1e-9);
+  assert.ok(strength({ bodyOpacity: "custom", customBodyOpacity: 10 }) < strength({ bodyOpacity: "custom", customBodyOpacity: 50 }));
+  // Every performance mode honours it, and it never affects the crest.
+  for (const mode of ["quality", "balanced", "performance"]) {
+    assert.strictEqual(body({ bodyOpacity: "clear" }, mode).length, 0);
+    assert.ok(body({ bodyOpacity: "solid" }, mode).length > 0);
+  }
+  const crest = (bodyOpacity) => {
+    loadTheme("liquidChrome.js");
+    runChromeFrames(polarisTrack(4), 0, { bodyOpacity });
+    return window.ParalineLiquidChrome.getLiquidChromeLayout({ bodyOpacity }, 1920, 1080, "quality")[0].crest;
+  };
+  assert.deepStrictEqual(crest("clear"), crest("solid"));
+  // Layer opacity still scales it.
+  const frames = polarisTrack(4);
+  const last = frames[frames.length - 1];
+  loadTheme("liquidChrome.js");
+  const t = runChromeFrames(frames, 0, { bodyOpacity: "solid" });
+  const layered = createChromeContext();
+  drawChromeFrame(createLayerProxy(layered, 0.5), { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands, settings: { bodyOpacity: "solid" } });
+  assert.ok(layered.ops.every((op) => op.shadowBlur === 0));
+});
+
+test("multiMonitorThemes - liquidChrome palettes, glow and sensitivity", () => {
+  loadTheme("liquidChrome.js");
+  const { getLiquidChromeAudioMultiplier, getLiquidChromePalette } = window.ParalineLiquidChrome;
+  const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  assert.deepStrictEqual(getLiquidChromePalette({}).sheen.map(hex), ["#f8fafc", "#67e8f9", "#c084fc", "#f9a8d4"]);
+  assert.deepStrictEqual(getLiquidChromePalette({ colorStyle: "mercury" }).sheen.map(hex), ["#ffffff", "#cbd5e1", "#64748b"]);
+  assert.deepStrictEqual(getLiquidChromePalette({ colorStyle: "obsidianChrome" }).sheen.map(hex), ["#94a3b8", "#3b82f6", "#e0f2fe"]);
+  assert.deepStrictEqual(getLiquidChromePalette({ colorStyle: "roseTitanium" }).sheen.map(hex), ["#fff1f2", "#fcd34d", "#fb7185"]);
+  assert.deepStrictEqual(getLiquidChromePalette({ colorStyle: "nope" }), getLiquidChromePalette({}));
+  const custom = getLiquidChromePalette({ colorStyle: "custom", customColors: ["#ff0000", "#00ff00", "#0000ff"] });
+  assert.deepStrictEqual(custom.sheen.map(hex), ["#ff0000", "#00ff00", "#0000ff"]);
+  assert.ok(custom.specular.every((v) => v >= 190), "the specular rim stays mirror-white");
+  assert.deepStrictEqual(getLiquidChromePalette({ colorStyle: "custom", customColors: ["#ff0000", "chrome", "#0000ff"] }).sheen.map(hex), ["#ff0000", "#0000ff"]);
+  assert.strictEqual(getLiquidChromePalette({ colorStyle: "custom", customColors: ["#22d3ee"] }).sheen.length, 2);
+  for (const customColors of [["x", 2, null], "#fff", undefined]) {
+    assert.deepStrictEqual(getLiquidChromePalette({ colorStyle: "custom", customColors }), getLiquidChromePalette({}));
+  }
+  // The dark mirror body is the same for every palette.
+  for (const colorStyle of ["mercury", "custom"]) {
+    const ctx = chromeFrameAfter(polarisTrack(3), { colorStyle, customColors: ["#ff0000", "#00ff00", "#0000ff"] });
+    ctx.settings = { colorStyle, customColors: ["#ff0000", "#00ff00", "#0000ff"] };
+    assert.ok(chromePasses(ctx).body[0].fillStyle.stops[0][1].startsWith("rgba(8, 12, 20"));
+  }
+
+  assert.deepStrictEqual(["low", "medium", "high"].map((sensitivity) => getLiquidChromeAudioMultiplier({ sensitivity })), [2.2, 3.0, 4.2]);
+  assert.ok(Math.abs(getLiquidChromeAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6) < 1e-9);
+  const glow = (settings) => chromePasses(chromeFrameAfter(polarisTrack(3), settings)).blooms.reduce((s, op) => s + op.globalAlpha, 0);
+  assert.ok(glow({ glowStrength: "soft" }) < glow({}) && glow({}) < glow({ glowStrength: "strong" }));
+  assert.ok(Math.abs(glow({ glowStrength: "custom", customGlowStrength: 30 }) - glow({})) < 1e-9);
+});
+
+test("multiMonitorThemes - liquidChrome edges, seams, mirroring and panoramic continuity", () => {
+  loadTheme("liquidChrome.js");
+  const screens = (settings) => window.ParalineLiquidChrome.getLiquidChromeLayout(settings, 1920, 1080).map((e) => e.screen);
+  assert.deepStrictEqual(screens({}), ["bottom"]);
+  assert.deepStrictEqual(screens({ edgeMode: "top" }), ["top"]);
+  assert.deepStrictEqual(screens({ edgeMode: "both" }), ["bottom", "top"]);
+  assert.deepStrictEqual(screens({ edgeMode: "sides" }), ["left", "right"]);
+  // Seams: suppressed edges are skipped; a centre display of three keeps both sides.
+  assert.strictEqual(chromeFrameAfter(polarisTrack(2), { suppressedEdges: { bottom: true } }).ops.length, 0);
+  assert.deepStrictEqual(screens({ edgeMode: "both", suppressedEdges: { top: true } }), ["bottom"]);
+  assert.deepStrictEqual(screens({ edgeMode: "sides", suppressedEdges: { left: true } }), ["right"]);
+  assert.deepStrictEqual(screens({ edgeMode: "sides", suppressedEdges: { left: true, right: true } }), ["left", "right"]);
+  assert.deepStrictEqual(window.ParalineLiquidChrome.getLiquidChromeLayout({ edgeMode: "sides", isMirrored: true }, 1920, 1080).map((e) => [e.logical, e.screen]), [["left", "right"], ["right", "left"]]);
+
+  // Mirroring is an exact horizontal flip of the surface.
+  const strokePoints = (ctx, flip) => ctx.ops.filter((op) => op.type === "stroke")
+    .map((op) => op.path.map(([x, y]) => [flip ? 1920 - x : x, y].map((v) => v.toFixed(3)).join(",")).sort().join(";"));
+  const plain = chromeFrameAfter(polarisTrack(5));
+  const mirrored = chromeFrameAfter(polarisTrack(5), { isMirrored: true });
+  assert.strictEqual(mirrored.ops.length, plain.ops.length);
+  assert.deepStrictEqual(strokePoints(mirrored, true), strokePoints(plain, false));
+  plain.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - mirrored.ops[i].globalAlpha) < 1e-9));
+
+  // Panoramic: the surface is continuous across the seam between displays,
+  // and swells roll from the centre of the whole span.
+  const across = (settings) => {
+    loadTheme("liquidChrome.js");
+    runChromeFrames(polarisTrack(6), 0, settings);
+    return window.ParalineLiquidChrome.getLiquidChromeLayout(settings, 1920, 1080, "quality")[0];
+  };
+  const left = across({ panoramic: { enabled: true, xOffset: 0, spanWidth: 3840 } });
+  const right = across({ panoramic: { enabled: true, xOffset: 1920, spanWidth: 3840 } });
+  assert.ok(Math.abs(left.crest[left.crest.length - 1] - right.crest[0]) < 1e-6, "seamless at the seam");
+  assert.ok(Math.abs(left.crest[left.crest.length - 2] - right.crest[1]) < 3, "and smooth across it");
+  assert.strictEqual(left.span, 3840);
+  const lone = across({});
+  assert.notDeepStrictEqual(lone.crest, right.crest, "each display shows its own part of the span");
+  // Mirrored displays read the span from the other side.
+  const mirroredRight = across({ isMirrored: true, panoramic: { enabled: true, xOffset: 1920, spanWidth: 3840 } });
+  assert.ok(Math.abs(mirroredRight.crest[mirroredRight.crest.length - 1] - right.crest[0]) < 1e-6);
+});
+
+test("multiMonitorThemes - liquidChrome freezes on pause, survives clock resets and layers", () => {
+  loadTheme("liquidChrome.js");
+  let time = runChromeFrames(polarisTrack(6));
+  const first = createChromeContext();
+  drawChromeFrame(first, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.9, mids: 0.6, highs: 0.8 } });
+  const frozen = chromeSnapshot();
+  const shape = (ctx) => JSON.stringify(ctx.ops.map((op) => [op.globalAlpha, op.path]));
+  for (let i = 0; i < 3; i++) {
+    const again = createChromeContext();
+    drawChromeFrame(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+    assert.strictEqual(shape(again), shape(first));
+    assert.deepStrictEqual(chromeSnapshot(), frozen);
+  }
+  drawChromeFrame(createChromeQuietContext(), { time: NaN, smoothedLevel: 1 });
+  assert.deepStrictEqual(chromeSnapshot(), frozen);
+  drawChromeFrame(createChromeQuietContext(), { time: 0.5, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(chromeSnapshot().simTime - frozen.simTime - 1 / 60) < 1e-9, "clock reset: one small step");
+  const reset = chromeSnapshot().simTime;
+  drawChromeFrame(createChromeQuietContext(), { time: 90, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(chromeSnapshot().simTime - reset - 0.05) < 1e-9, "long gaps are capped");
+
+  const frames = polarisTrack(5);
+  const last = frames[frames.length - 1];
+  loadTheme("liquidChrome.js");
+  let t = runChromeFrames(frames);
+  const direct = createChromeContext();
+  drawChromeFrame(direct, { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  loadTheme("liquidChrome.js");
+  t = runChromeFrames(frames);
+  const target = createChromeContext();
+  drawChromeFrame(createLayerProxy(target, 0.5), { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`));
+  assert.strictEqual(target.shadowBlur, 0);
+  assert.strictEqual(target.saves, target.restores);
+
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  loadTheme("liquidChrome.js");
+  runChromeFrames(Array.from({ length: 240 }, () => ({ level: 0.5 })));
+  let s = chromeSnapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+  loadTheme("liquidChrome.js");
+  runChromeFrames(Array.from({ length: 240 }, () => ({ level: 0.2, bands: { bass: 0.8, mids: NaN, highs: "x" } })));
+  s = chromeSnapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+  loadTheme("liquidChrome.js");
+  runChromeFrames(polarisTrack(8).map((f) => ({ level: f.level })));
+  assert.ok(chromeSnapshot().beats >= 6, `${chromeSnapshot().beats} beats from the level only`);
+});
