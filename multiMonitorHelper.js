@@ -265,6 +265,7 @@ function computePanoramicHorizontalEdges(activeDisplays = [], contexts) {
       ctx.panoramic = {
         enabled: true,
         xOffset: topStart,
+        spanWidth: sumWidth,
         perimeter,
         edges: {
           top: { startDistance: topStart },
