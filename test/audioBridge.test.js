@@ -46,7 +46,7 @@ Module.prototype.require = function (id) {
   return orig.apply(this, arguments);
 };
 
-const { createAudioBridge, parseLevelBands, _createStdoutHandler } = require("../audioBridge");
+const { createAudioBridge, parseLevelBands, parseMediaMessage, _createStdoutHandler } = require("../audioBridge");
 
 const MAX_BYTES = 64 * 1024;        // mirrors audioBridge default
 const BIG = Buffer.alloc(MAX_BYTES + 1, "x");   // always triggers overflow
@@ -518,4 +518,107 @@ test("parseLevelBands - validates and clamps each band", () => {
   assert.strictEqual(parseLevelBands({ bass: Infinity, mids: 0.2, highs: 0.3 }), undefined);
   assert.strictEqual(parseLevelBands(null), undefined);
   assert.strictEqual(parseLevelBands("level"), undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Desktop Lyrics SMTC media messages & command channels
+// ---------------------------------------------------------------------------
+test("parseMediaMessage - validates and normalizes media payloads", () => {
+  assert.strictEqual(parseMediaMessage(null), null);
+  assert.strictEqual(parseMediaMessage({ type: "level", value: 0.5 }), null);
+
+  const parsed = parseMediaMessage({
+    type: "media",
+    active: true,
+    title: " Blinding Lights ",
+    artist: " The Weeknd ",
+    album: "After Hours",
+    status: "playing",
+    positionMs: 12345.7,
+    durationMs: 200000.4,
+    updatedAtMs: 1700000000000,
+    sourceApp: "Spotify.exe"
+  });
+  assert.deepStrictEqual(parsed, {
+    active: true,
+    title: "Blinding Lights",
+    artist: "The Weeknd",
+    album: "After Hours",
+    status: "playing",
+    positionMs: 12346,
+    durationMs: 200000,
+    updatedAtMs: 1700000000000,
+    sourceApp: "Spotify.exe"
+  });
+
+  const invalidStatus = parseMediaMessage({
+    type: "media",
+    active: "yes",
+    title: 42,
+    status: "invalidStatus",
+    positionMs: -10,
+    durationMs: -5,
+    updatedAtMs: 0
+  });
+  assert.deepStrictEqual(invalidStatus, {
+    active: false,
+    title: "",
+    artist: "",
+    album: "",
+    status: "stopped",
+    positionMs: 0,
+    durationMs: 0,
+    updatedAtMs: 0,
+    sourceApp: ""
+  });
+});
+
+test("createAudioBridge - forwards media updates and replays media/bottom-windows commands", () => {
+  const mediaUpdates = [];
+  const procs = [];
+  fakeHelperExists = true;
+  fakeSpawn = () => {
+    const p = createFakeHelperProcess();
+    procs.push(p);
+    return p;
+  };
+
+  try {
+    const bridge = createAudioBridge(
+      () => {},
+      () => {},
+      () => {},
+      (media) => mediaUpdates.push(media)
+    );
+
+    bridge.setMediaEnabled(true);
+    bridge.setBottomWindows(["12345", "67890"]);
+    bridge.start();
+
+    assert.strictEqual(procs.length, 1);
+    assert.ok(procs[0].writes.includes('{"type":"media-enabled","value":true}\n'));
+    assert.ok(procs[0].writes.includes('{"type":"bottom-windows","value":["12345","67890"]}\n'));
+
+    procs[0].stdout.emit(
+      "data",
+      Buffer.from('{"type":"media","active":true,"title":"Starboy","artist":"The Weeknd","status":"playing","positionMs":5000,"durationMs":230000}\n')
+    );
+
+    assert.strictEqual(mediaUpdates.length, 1);
+    assert.strictEqual(mediaUpdates[0].title, "Starboy");
+    assert.strictEqual(mediaUpdates[0].status, "playing");
+
+    bridge.setBottomWindows([]);
+    assert.ok(procs[0].writes.includes('{"type":"bottom-windows","value":[]}\n'));
+
+    bridge.restart();
+    assert.strictEqual(procs.length, 2);
+    assert.ok(procs[1].writes.includes('{"type":"media-enabled","value":true}\n'));
+    assert.ok(procs[1].writes.includes('{"type":"bottom-windows","value":[]}\n'));
+
+    bridge.stop();
+  } finally {
+    fakeHelperExists = false;
+    fakeSpawn = null;
+  }
 });
