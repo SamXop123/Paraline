@@ -139,6 +139,19 @@ const DEFAULT_SETTINGS = Object.freeze({
     secondaryTheme: "none",
     opacity: 0.7
   }),
+  desktopLyrics: Object.freeze({
+    enabled: false,
+    style: "kineticPop",
+    position: "center",
+    colorMode: "matchTheme",
+    customColor: "#ffffff",
+    displayMode: "primary",
+    fontScale: 1.0,
+    opacity: 0.92,
+    audioReactive: true,
+    showTrackInfo: false,
+    timingOffsetMs: 0
+  }),
   multiMonitor: Object.freeze({
     targetMode: "all",
     customDisplayIds: Object.freeze([]),
@@ -328,6 +341,10 @@ const VALID_BIOLUMINESCENCE_COLOR_STYLES = new Set(["abyssal", "seafoam", "coral
 const VALID_BIOLUMINESCENCE_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
 const VALID_BIOLUMINESCENCE_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
 const VALID_COLOR_MODES = new Set(["manual", "adaptive", "wallpaper"]);
+const VALID_DESKTOP_LYRICS_STYLES = new Set(["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]);
+const VALID_DESKTOP_LYRICS_POSITIONS = new Set(["center", "bottom", "top", "topLeft", "bottomLeft"]);
+const VALID_DESKTOP_LYRICS_COLOR_MODES = new Set(["matchTheme", "white", "warmGold", "cyan", "custom"]);
+const VALID_DESKTOP_LYRICS_DISPLAY_MODES = new Set(["primary", "all"]);
 const VALID_PERFORMANCE_MODES = new Set(["performance", "balanced", "quality"]);
 const VALID_FPS_LIMITS = new Set(["default", "battery", "unlocked"]);
 const VALID_AMBIENT_TONES = new Set(["blue", "purple", "warm", "custom"]);
@@ -400,6 +417,7 @@ function createDefaultSettings() {
     performanceMode: DEFAULT_SETTINGS.performanceMode,
     focusMode: { ...DEFAULT_SETTINGS.focusMode },
     dualTheme: { ...DEFAULT_SETTINGS.dualTheme },
+    desktopLyrics: { ...DEFAULT_SETTINGS.desktopLyrics },
     multiMonitor: {
       ...DEFAULT_SETTINGS.multiMonitor,
       customDisplayIds: [...DEFAULT_SETTINGS.multiMonitor.customDisplayIds]
@@ -1057,6 +1075,54 @@ function sanitizeMultiMonitor(input = {}) {
   };
 }
 
+function sanitizeDesktopLyrics(input = {}) {
+  const safeInput = (input && typeof input === "object" && !Array.isArray(input)) ? input : {};
+  const defaults = DEFAULT_SETTINGS.desktopLyrics;
+
+  const enabled = typeof safeInput.enabled === "boolean" ? safeInput.enabled : defaults.enabled;
+  const style = pick(safeInput.style, VALID_DESKTOP_LYRICS_STYLES, defaults.style);
+  const position = pick(safeInput.position, VALID_DESKTOP_LYRICS_POSITIONS, defaults.position);
+  const colorMode = pick(safeInput.colorMode, VALID_DESKTOP_LYRICS_COLOR_MODES, defaults.colorMode);
+  const customColor = isValidHex(safeInput.customColor) ? safeInput.customColor : defaults.customColor;
+  const displayMode = pick(safeInput.displayMode, VALID_DESKTOP_LYRICS_DISPLAY_MODES, defaults.displayMode);
+
+  const fontScaleNum = toFiniteNumber(safeInput.fontScale);
+  const fontScale = fontScaleNum !== null
+    ? Math.round(Math.max(0.65, Math.min(1.8, fontScaleNum)) * 100) / 100
+    : defaults.fontScale;
+
+  const opacityNum = toFiniteNumber(safeInput.opacity);
+  const opacity = opacityNum !== null
+    ? Math.round(Math.max(0.25, Math.min(1.0, opacityNum)) * 100) / 100
+    : defaults.opacity;
+
+  const audioReactive = typeof safeInput.audioReactive === "boolean"
+    ? safeInput.audioReactive
+    : defaults.audioReactive;
+  const showTrackInfo = typeof safeInput.showTrackInfo === "boolean"
+    ? safeInput.showTrackInfo
+    : defaults.showTrackInfo;
+
+  const timingOffsetNum = toFiniteNumber(safeInput.timingOffsetMs);
+  const timingOffsetMs = timingOffsetNum !== null
+    ? Math.round(Math.max(-3000, Math.min(3000, timingOffsetNum)))
+    : defaults.timingOffsetMs;
+
+  return {
+    enabled,
+    style,
+    position,
+    colorMode,
+    customColor,
+    displayMode,
+    fontScale,
+    opacity,
+    audioReactive,
+    showTrackInfo,
+    timingOffsetMs
+  };
+}
+
 function sanitizeShortcuts(input) {
   const safeInput = (input && typeof input === "object") ? input : {};
   const keys = ["togglePause", "toggleHide", "cycleTheme"];
@@ -1113,6 +1179,7 @@ function sanitizeSettings(input = {}) {
     fpsLimit: pick(source.fpsLimit, VALID_FPS_LIMITS, DEFAULT_SETTINGS.fpsLimit),
     focusMode: sanitizeFocusMode(source.focusMode),
     dualTheme: sanitizeDualTheme(source.dualTheme),
+    desktopLyrics: sanitizeDesktopLyrics(source.desktopLyrics),
     multiMonitor: sanitizeMultiMonitor(source.multiMonitor),
     colorModulation: sanitizeColorModulation(source.colorModulation),
     ambientWave: sanitizeAmbientWave(source.ambientWave),
