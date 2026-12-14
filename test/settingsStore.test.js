@@ -1308,10 +1308,10 @@ test("settingsStore - liquidChrome defaults, registration and wiring", () => {
   for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
     const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
     const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
-    assert.deepStrictEqual(values.slice(-2), ["bloodlines", "liquidChrome"], id);
+    assert.strictEqual(values.indexOf("liquidChrome"), values.indexOf("bloodlines") + 1, id);
   }
   const main = read("main.js");
-  assert.match(main, /const themes = \[[^\]]*"bloodlines", "liquidChrome"\];/);
+  assert.match(main, /const themes = \[[^\]]*"bloodlines", "liquidChrome"/);
   assert.match(main, /\{ value: "bloodlines", label: "Bloodlines" \},\s*\{ value: "liquidChrome", label: "Liquid Chrome" \}/);
   assert.match(main, /liquidChrome: "Liquid Chrome"/);
   assert.match(main, /selectedTheme === "liquidChrome"\) \{\s*return buildLiquidChromeMenuItems\(\);/);
@@ -1324,9 +1324,9 @@ test("settingsStore - liquidChrome defaults, registration and wiring", () => {
   assert.match(renderer, /window\.ParalineLiquidChrome \|\| \{\}/);
   assert.match(renderer, /themeId === "liquidChrome" && drawLiquidChrome/);
   assert.match(renderer, /themeId === "liquidChrome" && getLiquidChromeAudioMultiplier/);
-  assert.match(renderer, /themeId === "liquidChrome"\) \{\s*return FLOW_FRAME_INTERVAL;/);
-  assert.match(renderer, /"liquidChrome"\]\.includes\(themeId\)/);
-  assert.match(renderer, /"liquidChrome"\]\.includes\(visualizerState\.selectedTheme\)/);
+  assert.match(renderer, /themeId === "liquidChrome"[^)]*\) \{\s*return FLOW_FRAME_INTERVAL;/);
+  assert.match(renderer, /"liquidChrome"[^\]]*\]\.includes\(themeId\)/);
+  assert.match(renderer, /"liquidChrome"[^\]]*\]\.includes\(visualizerState\.selectedTheme\)/);
   assert.match(renderer, /liquidChrome: \{\s*label: "Liquid Chrome",\s*settingsHeader: "Liquid Chrome Settings"/);
   assert.match(renderer, /liquidChrome: \{\s*\.\.\.visualizerState\.liquidChrome,\s*\.\.\.\(nextSettings\?\.liquidChrome \|\| \{\}\)/);
   assert.match(read("settings.js"), /liquidChrome: \{\s*colorStyle: \{ label: "Color Style", options: \["iridescent", "mercury", "obsidianChrome", "roseTitanium", "custom"\] \},\s*edgeMode: \{ label: "Edge Mode", options: \["bottom", "top", "both", "sides"\] \},\s*borderThickness: \{ label: "Border Thickness", options: \["thin", "medium", "thick", "custom"\] \}/);
@@ -1363,4 +1363,86 @@ test("settingsStore - liquidChrome validates enums, sliders and custom colors", 
   assert.deepStrictEqual(chrome({ customColors: ["#ffffff", "#22d3ee", "#6366f1"] }).customColors, ["#ffffff", "#22d3ee", "#6366f1"]);
   assert.deepStrictEqual(chrome({ customColors: ["#ffffff", "#22d3ee"] }).customColors, defaults);
   assert.deepStrictEqual(chrome({ customColors: ["#ffffff", "mercury", "#6366f1"] }).customColors, defaults);
+});
+
+test("settingsStore - bioluminescence defaults, registration and wiring", () => {
+  const expected = {
+    colorStyle: "abyssal",
+    edgeMode: "bottom",
+    density: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    customColors: ["#ecfeff", "#2dd4bf", "#4f46e5"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  };
+  assert.deepStrictEqual(createDefaultSettings().bioluminescence, expected);
+  assert.deepStrictEqual(createThemeDefaults().bioluminescence, expected);
+  assert.deepStrictEqual(sanitizeSettings({}).bioluminescence, expected);
+  assert.ok(Object.isFrozen(DEFAULT_SETTINGS.bioluminescence) && Object.isFrozen(DEFAULT_SETTINGS.bioluminescence.customColors));
+  const first = createDefaultSettings();
+  first.bioluminescence.customColors[0] = "#000000";
+  assert.strictEqual(createDefaultSettings().bioluminescence.customColors[0], "#ecfeff");
+  assert.strictEqual(sanitizeSettings({ selectedTheme: "bioluminescence" }).selectedTheme, "bioluminescence");
+  assert.strictEqual(sanitizeSettings({ dualTheme: { enabled: true, secondaryTheme: "bioluminescence", opacity: 0.5 } }).dualTheme.secondaryTheme, "bioluminescence");
+  const automation = sanitizeSettings({ themeAutomation: { enabled: true, dayTheme: "bioluminescence", nightTheme: "bioluminescence" } }).themeAutomation;
+  assert.deepStrictEqual([automation.dayTheme, automation.nightTheme], ["bioluminescence", "bioluminescence"]);
+
+  const root = path.join(__dirname, "..");
+  const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+  const html = read("settings.html");
+  for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
+    const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
+    const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+    assert.strictEqual(values.indexOf("bioluminescence"), values.indexOf("liquidChrome") + 1, id);
+  }
+  const main = read("main.js");
+  assert.match(main, /const themes = \[[^\]]*"liquidChrome", "bioluminescence"/);
+  assert.match(main, /\{ value: "liquidChrome", label: "Liquid Chrome" \},\s*\{ value: "bioluminescence", label: "Bioluminescence" \}/);
+  assert.match(main, /bioluminescence: "Bioluminescence"/);
+  assert.match(main, /selectedTheme === "bioluminescence"\) \{\s*return buildBioluminescenceMenuItems\(\);/);
+  assert.match(main, /function buildBioluminescenceMenuItems\(\)[\s\S]*?radioGroup\("Veil Density", "density"/);
+  const renderer = read("renderer.js");
+  assert.match(renderer, /window\.ParalineBioluminescence \|\| \{\}/);
+  assert.match(renderer, /themeId === "bioluminescence" && drawBioluminescence/);
+  assert.match(renderer, /themeId === "bioluminescence" && getBioluminescenceAudioMultiplier/);
+  assert.match(renderer, /themeId === "bioluminescence"[^)]*\) \{\s*return FLOW_FRAME_INTERVAL;/);
+  assert.match(renderer, /"bioluminescence"[^\]]*\]\.includes\(themeId\)/);
+  assert.match(renderer, /"bioluminescence"[^\]]*\]\.includes\(visualizerState\.selectedTheme\)/);
+  assert.match(renderer, /bioluminescence: \{\s*label: "Bioluminescence",\s*settingsHeader: "Bioluminescence Settings"/);
+  assert.match(renderer, /bioluminescence: \{\s*\.\.\.visualizerState\.bioluminescence,\s*\.\.\.\(nextSettings\?\.bioluminescence \|\| \{\}\)/);
+  assert.match(read("settings.js"), /bioluminescence: \{\s*colorStyle: \{ label: "Color Style", options: \["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"\] \},\s*edgeMode: \{ label: "Edge Mode", options: \["bottom", "top", "both", "sides"\] \},\s*density: \{ label: "Veil Density", options: \["low", "medium", "high", "custom"\] \}/);
+  assert.match(read("index.html"), /themes\/bioluminescence\.js" defer><\/script>[\s\S]*rendererLoop\.js/);
+});
+
+test("settingsStore - bioluminescence validates enums, sliders and custom colors", () => {
+  const bio = (input) => sanitizeSettings({ bioluminescence: input }).bioluminescence;
+  for (const colorStyle of ["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"]) assert.strictEqual(bio({ colorStyle }).colorStyle, colorStyle);
+  for (const edgeMode of ["bottom", "top", "both", "sides"]) assert.strictEqual(bio({ edgeMode }).edgeMode, edgeMode);
+  for (const level of ["low", "medium", "high", "custom"]) {
+    assert.strictEqual(bio({ density: level }).density, level);
+    assert.strictEqual(bio({ sensitivity: level }).sensitivity, level);
+  }
+  for (const motionStyle of ["calm", "balanced", "energetic", "custom"]) assert.strictEqual(bio({ motionStyle }).motionStyle, motionStyle);
+  for (const glowStrength of ["soft", "medium", "strong", "custom"]) assert.strictEqual(bio({ glowStrength }).glowStrength, glowStrength);
+  const invalid = bio({ colorStyle: "kraken", edgeMode: "perimeter", density: "max", motionStyle: 2, sensitivity: null, glowStrength: "blinding" });
+  assert.deepStrictEqual(
+    [invalid.colorStyle, invalid.edgeMode, invalid.density, invalid.motionStyle, invalid.sensitivity, invalid.glowStrength],
+    ["abyssal", "bottom", "medium", "balanced", "medium", "medium"]
+  );
+  assert.deepStrictEqual(sanitizeSettings({ bioluminescence: "broken" }).bioluminescence, sanitizeSettings({}).bioluminescence);
+  assert.strictEqual(bio({ customGap: 1 }).customGap, 2);
+  assert.strictEqual(bio({ customGap: 99 }).customGap, 30);
+  assert.strictEqual(bio({ customGap: "12" }).customGap, 12);
+  assert.strictEqual(bio({ customSensitivity: 0 }).customSensitivity, 1);
+  assert.strictEqual(bio({ customSpeed: 500 }).customSpeed, 100);
+  assert.strictEqual(bio({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(bio({ customGlow: "45" }).customGlowStrength, 45);
+  const defaults = ["#ecfeff", "#2dd4bf", "#4f46e5"];
+  assert.deepStrictEqual(bio({ customColors: ["#ffffff", "#22d3ee", "#6366f1"] }).customColors, ["#ffffff", "#22d3ee", "#6366f1"]);
+  assert.deepStrictEqual(bio({ customColors: ["#ffffff", "#22d3ee"] }).customColors, defaults);
+  assert.deepStrictEqual(bio({ customColors: ["#ffffff", "plankton", "#6366f1"] }).customColors, defaults);
 });
