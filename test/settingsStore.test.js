@@ -1446,3 +1446,70 @@ test("settingsStore - bioluminescence validates enums, sliders and custom colors
   assert.deepStrictEqual(bio({ customColors: ["#ffffff", "#22d3ee"] }).customColors, defaults);
   assert.deepStrictEqual(bio({ customColors: ["#ffffff", "plankton", "#6366f1"] }).customColors, defaults);
 });
+
+test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes options safely", () => {
+  const defaults = {
+    enabled: false,
+    style: "kineticPop",
+    position: "center",
+    colorMode: "matchTheme",
+    customColor: "#ffffff",
+    displayMode: "primary",
+    fontScale: 1.0,
+    opacity: 0.92,
+    audioReactive: true,
+    showTrackInfo: false,
+    timingOffsetMs: 0
+  };
+
+  assert.deepStrictEqual(createDefaultSettings().desktopLyrics, defaults);
+  assert.deepStrictEqual(sanitizeSettings({}).desktopLyrics, defaults);
+  assert.ok(Object.isFrozen(DEFAULT_SETTINGS.desktopLyrics));
+
+  const dl = (input) => sanitizeSettings({ desktopLyrics: input }).desktopLyrics;
+  for (const style of ["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]) {
+    assert.strictEqual(dl({ style }).style, style);
+  }
+  for (const position of ["center", "bottom", "top", "topLeft", "bottomLeft"]) {
+    assert.strictEqual(dl({ position }).position, position);
+  }
+  for (const colorMode of ["matchTheme", "white", "warmGold", "cyan", "custom"]) {
+    assert.strictEqual(dl({ colorMode }).colorMode, colorMode);
+  }
+  for (const displayMode of ["primary", "all"]) {
+    assert.strictEqual(dl({ displayMode }).displayMode, displayMode);
+  }
+
+  const invalid = dl({
+    enabled: "yes",
+    style: "marquee3000",
+    position: "floating",
+    colorMode: "neon",
+    customColor: "red",
+    displayMode: "secondaryOnly",
+    fontScale: 99,
+    opacity: 0.05,
+    audioReactive: 1,
+    showTrackInfo: "true",
+    timingOffsetMs: 12000
+  });
+  assert.deepStrictEqual(invalid, {
+    enabled: false,
+    style: "kineticPop",
+    position: "center",
+    colorMode: "matchTheme",
+    customColor: "#ffffff",
+    displayMode: "primary",
+    fontScale: 1.8,
+    opacity: 0.25,
+    audioReactive: true,
+    showTrackInfo: false,
+    timingOffsetMs: 3000
+  });
+
+  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, customColor: "#22d3ee" }).fontScale, 0.65);
+  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, customColor: "#22d3ee" }).opacity, 1.0);
+  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, customColor: "#22d3ee" }).timingOffsetMs, -3000);
+  assert.strictEqual(dl({ customColor: "#22d3ee" }).customColor, "#22d3ee");
+  assert.deepStrictEqual(sanitizeSettings({ desktopLyrics: "corrupted" }).desktopLyrics, defaults);
+});
