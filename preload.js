@@ -156,3 +156,28 @@ contextBridge.exposeInMainWorld("paralineApp", {
     };
   }
 });
+
+contextBridge.exposeInMainWorld("paralineLyrics", {
+  getState: () => ipcRenderer.invoke("lyrics:get-state"),
+  onStateUpdate: (listener) => {
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("lyrics:state", wrapped);
+    return () => {
+      ipcRenderer.removeListener("lyrics:state", wrapped);
+    };
+  },
+  onSyncUpdate: (listener) => {
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("lyrics:sync", wrapped);
+    return () => {
+      ipcRenderer.removeListener("lyrics:sync", wrapped);
+    };
+  },
+  onAudioLevel: (listener) => {
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("audio-level", wrapped);
+    return () => {
+      ipcRenderer.removeListener("audio-level", wrapped);
+    };
+  }
+});
