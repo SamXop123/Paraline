@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <!-- Background of preview card -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0a0f1a"/>
+    </linearGradient>
+
+    <!-- Night foundation along the top -->
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(5, 11, 26, 0.9)"/>
+      <stop offset="100%" stop-color="rgba(5, 11, 26, 0)"/>
+    </linearGradient>
+
+    <!-- Mist depths: far (deep blue with a hint of lavender), mid (glacier), near (ice) -->
+    <linearGradient id="mistFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(58, 92, 170, 0.55)"/>
+      <stop offset="100%" stop-color="rgba(58, 92, 170, 0.05)"/>
+    </linearGradient>
+    <linearGradient id="mistMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(94, 178, 230, 0.5)"/>
+      <stop offset="100%" stop-color="rgba(94, 178, 230, 0.05)"/>
+    </linearGradient>
+    <linearGradient id="mistNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(196, 236, 250, 0.5)"/>
+      <stop offset="100%" stop-color="rgba(196, 236, 250, 0.04)"/>
+    </linearGradient>
+    <linearGradient id="sideMist" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(110, 170, 220, 0.4)"/>
+      <stop offset="75%" stop-color="rgba(110, 170, 220, 0.06)"/>
+      <stop offset="100%" stop-color="rgba(110, 170, 220, 0)"/>
+    </linearGradient>
+    <linearGradient id="floor" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="rgba(90, 140, 200, 0.22)"/>
+      <stop offset="100%" stop-color="rgba(90, 140, 200, 0)"/>
+    </linearGradient>
+
+    <!-- Frozen light pool -->
+    <radialGradient id="frozenLight" cx="0.5" cy="0" r="0.5">
+      <stop offset="0%" stop-color="rgba(232, 246, 255, 0.55)"/>
+      <stop offset="45%" stop-color="rgba(200, 236, 252, 0.18)"/>
+      <stop offset="100%" stop-color="rgba(200, 236, 252, 0)"/>
+    </radialGradient>
+    <radialGradient id="cornerGlow" cx="0" cy="0" r="1">
+      <stop offset="0%" stop-color="rgba(205, 238, 252, 0.35)"/>
+      <stop offset="100%" stop-color="rgba(120, 200, 240, 0)"/>
+    </radialGradient>
+
+    <filter id="mistBlur" x="-20%" y="-60%" width="140%" height="220%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="softBlur" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+    <clipPath id="screen">
+      <rect x="35" y="35" width="570" height="290" rx="25"/>
+    </clipPath>
+  </defs>
+
+  <rect width="640" height="360" rx="32" fill="url(#bg)"/>
+
+  <!-- Outer Window boundary -->
+  <rect x="34" y="34" width="572" height="292" rx="26" fill="#040508" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+
+  <g clip-path="url(#screen)">
+    <rect x="35" y="35" width="570" height="60" fill="url(#night)"/>
+
+    <!-- Corner glows -->
+    <rect x="35" y="35" width="70" height="70" fill="url(#cornerGlow)" filter="url(#softBlur)"/>
+    <rect x="535" y="35" width="70" height="70" fill="url(#cornerGlow)" transform="translate(1140 0) scale(-1 1)" filter="url(#softBlur)"/>
+
+    <!-- Side mist thinning downward -->
+    <rect x="35" y="35" width="22" height="290" fill="url(#sideMist)" filter="url(#mistBlur)"/>
+    <rect x="583" y="35" width="22" height="290" fill="url(#sideMist)" filter="url(#mistBlur)"/>
+
+    <!-- Faint floor haze -->
+    <rect x="35" y="305" width="570" height="20" fill="url(#floor)" filter="url(#mistBlur)"/>
+
+    <!-- Far mist bank -->
+    <path d="M 20 30 L 20 66 C 80 74, 120 58, 180 70 S 290 80, 350 64 S 470 58, 520 72 S 600 66, 620 62 L 620 30 Z" fill="url(#mistFar)" filter="url(#mistBlur)" opacity="0.8">
+      <animate attributeName="d" dur="24s" repeatCount="indefinite"
+        values="M 20 30 L 20 66 C 80 74, 120 58, 180 70 S 290 80, 350 64 S 470 58, 520 72 S 600 66, 620 62 L 620 30 Z;
+                M 20 30 L 20 62 C 90 68, 130 72, 190 62 S 300 70, 360 74 S 460 62, 530 66 S 600 72, 620 66 L 620 30 Z;
+                M 20 30 L 20 66 C 80 74, 120 58, 180 70 S 290 80, 350 64 S 470 58, 520 72 S 600 66, 620 62 L 620 30 Z"/>
+    </path>
+
+    <!-- Mid mist bank -->
+    <path d="M 20 30 L 20 56 C 70 60, 110 50, 160 58 S 260 64, 320 54 S 430 50, 490 60 S 590 54, 620 52 L 620 30 Z" fill="url(#mistMid)" filter="url(#mistBlur)" opacity="0.75">
+      <animate attributeName="d" dur="17s" repeatCount="indefinite"
+        values="M 20 30 L 20 56 C 70 60, 110 50, 160 58 S 260 64, 320 54 S 430 50, 490 60 S 590 54, 620 52 L 620 30 Z;
+                M 20 30 L 20 52 C 80 56, 120 60, 170 52 S 270 56, 330 60 S 440 54, 500 52 S 590 60, 620 56 L 620 30 Z;
+                M 20 30 L 20 56 C 70 60, 110 50, 160 58 S 260 64, 320 54 S 430 50, 490 60 S 590 54, 620 52 L 620 30 Z"/>
+    </path>
+
+    <!-- Near mist bank -->
+    <path d="M 20 30 L 20 47 C 60 50, 100 44, 140 48 S 230 52, 280 46 S 380 44, 430 49 S 560 45, 620 46 L 620 30 Z" fill="url(#mistNear)" filter="url(#mistBlur)" opacity="0.7">
+      <animate attributeName="d" dur="11s" repeatCount="indefinite"
+        values="M 20 30 L 20 47 C 60 50, 100 44, 140 48 S 230 52, 280 46 S 380 44, 430 49 S 560 45, 620 46 L 620 30 Z;
+                M 20 30 L 20 45 C 70 46, 110 50, 150 46 S 240 46, 290 50 S 390 47, 440 45 S 560 49, 620 48 L 620 30 Z;
+                M 20 30 L 20 47 C 60 50, 100 44, 140 48 S 230 52, 280 46 S 380 44, 430 49 S 560 45, 620 46 L 620 30 Z"/>
+    </path>
+
+    <!-- Frozen light drifting through the mist -->
+    <ellipse cx="250" cy="35" rx="110" ry="36" fill="url(#frozenLight)" filter="url(#softBlur)">
+      <animate attributeName="cx" values="180; 420; 180" dur="30s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.6; 1; 0.6" dur="9s" repeatCount="indefinite"/>
+    </ellipse>
+
+    <!-- Frost particles catching the light -->
+    <g fill="#f2fbff">
+      <circle cx="132" cy="52" r="0.9" opacity="0.35">
+        <animate attributeName="opacity" values="0.15; 0.7; 0.15" dur="5.5s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="296" cy="61" r="0.8" opacity="0.25">
+        <animate attributeName="opacity" values="0.1; 0.55; 0.1" dur="7s" begin="1.6s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="461" cy="49" r="1" opacity="0.3">
+        <animate attributeName="opacity" values="0.12; 0.65; 0.12" dur="6.2s" begin="3s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="553" cy="66" r="0.7" opacity="0.2"/>
+      <circle cx="47" cy="140" r="0.7" opacity="0.2"/>
+      <circle cx="592" cy="118" r="0.8" opacity="0.22"/>
+    </g>
+  </g>
+</svg>
