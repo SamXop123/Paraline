@@ -58,6 +58,16 @@
                     </button>
                 </li>
                 <li>
+                    <button class="nav-btn" data-target="lyrics">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 18V5l12-2v13"></path>
+                            <circle cx="6" cy="18" r="3"></circle>
+                            <circle cx="18" cy="16" r="3"></circle>
+                        </svg>
+                        Lyrics
+                    </button>
+                </li>
+                <li>
                     <button class="nav-btn" data-target="tweaks">
                         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
@@ -676,6 +686,137 @@
                         </button>
                     </div>
                     <div id="backup-status-msg" class="profile-status-msg" role="status" aria-live="polite"></div>
+                </div>
+            </section>
+
+            <!-- Lyrics Tab -->
+            <section id="lyrics" class="tab-content">
+                <header>
+                    <h1><span class="header-accent"></span>Desktop Lyrics <span class="badge-experimental">Beta</span></h1>
+                    <p>Show 3D &amp; Reels-style synced lyrics directly over your desktop wallpaper behind open apps while Paraline stays on top.</p>
+                </header>
+
+                <div class="settings-group" id="desktop-lyrics-group">
+                    <h3>Desktop Lyrics Overlay</h3>
+                    <p class="setting-desc">Automatically detects music from Spotify or any active Windows media player and syncs live lyrics on your desktop.</p>
+
+                    <div class="switch-control" style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <span style="font-weight: 500; font-size: 15px; color: #e2e8f0;">Enable Desktop Lyrics</span>
+                            <p class="setting-desc" style="margin-top: 4px; margin-bottom: 0;">Renders animated lyrics behind app windows so they remain visible on your desktop without blocking your workflow.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="desktop-lyrics-enabled-checkbox">
+                            <span class="slider-round"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div id="desktop-lyrics-controls" style="display: none;">
+                    <div class="settings-group">
+                        <h3>Style &amp; Placement</h3>
+                        <p class="setting-desc">Choose the typography animation preset, screen placement, color accent, and monitor target.</p>
+
+                        <div class="input-group" style="margin-top: 14px;">
+                            <label for="desktop-lyrics-style-select">Animation Style</label>
+                            <select class="styled-select" id="desktop-lyrics-style-select">
+                                <option value="kineticPop">Kinetic Reels Pop (Word-by-Word)</option>
+                                <option value="posterPunch">Poster Emphasis (Instagram Reels)</option>
+                                <option value="depth3d">3D Depth Stack</option>
+                                <option value="frostedEditorial">Frosted Editorial</option>
+                                <option value="beatGlow">Beat Glow Line</option>
+                            </select>
+                        </div>
+
+                        <div class="input-group" style="margin-top: 14px;">
+                            <label for="desktop-lyrics-position-select">Desktop Placement</label>
+                            <select class="styled-select" id="desktop-lyrics-position-select">
+                                <option value="center">Center (Default)</option>
+                                <option value="bottom">Bottom Center</option>
+                                <option value="top">Top Center</option>
+                                <option value="topLeft">Top Left</option>
+                                <option value="bottomLeft">Bottom Left</option>
+                            </select>
+                        </div>
+
+                        <div class="input-group" style="margin-top: 14px;">
+                            <label for="desktop-lyrics-color-mode-select">Accent &amp; Glow Color</label>
+                            <select class="styled-select" id="desktop-lyrics-color-mode-select">
+                                <option value="matchTheme">Match Active Theme</option>
+                                <option value="white">Pure White</option>
+                                <option value="warmGold">Warm Gold</option>
+                                <option value="cyan">Electric Cyan</option>
+                                <option value="custom">Custom Color</option>
+                            </select>
+                        </div>
+
+                        <div id="desktop-lyrics-custom-color-row" class="input-group" style="display: none; margin-top: 12px;">
+                            <label for="desktop-lyrics-custom-color-input">Custom Accent Color</label>
+                            <div style="display: flex; align-items: center; gap: 10px; margin-top: 6px;">
+                                <input type="color" id="desktop-lyrics-custom-color-input" value="#ffffff" style="width: 44px; height: 32px; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; cursor: pointer;">
+                                <span id="desktop-lyrics-custom-color-label" style="font-size: 13px; color: #cbd5e1; font-family: monospace;">#ffffff</span>
+                            </div>
+                        </div>
+
+                        <div class="input-group" style="margin-top: 14px;">
+                            <label for="desktop-lyrics-display-mode-select">Monitor Target</label>
+                            <select class="styled-select" id="desktop-lyrics-display-mode-select">
+                                <option value="primary">Primary Monitor Only (Default)</option>
+                                <option value="all">All Connected Monitors</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="settings-group">
+                        <h3>Typography, Sync &amp; Reactivity</h3>
+                        <p class="setting-desc">Fine-tune scale, opacity, beat glow reactivity, and lyric synchronization offset.</p>
+
+                        <div class="slider-control" style="margin-top: 14px;">
+                            <div class="slider-header">
+                                <label for="desktop-lyrics-font-scale">Text Size</label>
+                                <span class="slider-value" id="val-desktop-lyrics-font-scale">100%</span>
+                            </div>
+                            <input type="range" id="desktop-lyrics-font-scale" min="0.65" max="1.8" step="0.05" value="1">
+                        </div>
+
+                        <div class="slider-control" style="margin-top: 16px;">
+                            <div class="slider-header">
+                                <label for="desktop-lyrics-opacity">Lyrics Opacity</label>
+                                <span class="slider-value" id="val-desktop-lyrics-opacity">92%</span>
+                            </div>
+                            <input type="range" id="desktop-lyrics-opacity" min="0.25" max="1" step="0.05" value="0.92">
+                        </div>
+
+                        <div class="slider-control" style="margin-top: 16px;">
+                            <div class="slider-header">
+                                <label for="desktop-lyrics-timing-offset">Sync Offset</label>
+                                <span class="slider-value" id="val-desktop-lyrics-timing-offset">0ms</span>
+                            </div>
+                            <input type="range" id="desktop-lyrics-timing-offset" min="-3000" max="3000" step="100" value="0">
+                        </div>
+
+                        <div class="switch-control" style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <span style="font-weight: 500; font-size: 14px; color: #e2e8f0;">Audio-Reactive Beat Glow</span>
+                                <p class="setting-desc" style="margin-top: 3px; margin-bottom: 0;">Pulse glow intensity and subtle scale in sync with kick drums and bass hits.</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="desktop-lyrics-audio-reactive-checkbox" checked>
+                                <span class="slider-round"></span>
+                            </label>
+                        </div>
+
+                        <div class="switch-control" style="margin-top: 14px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <span style="font-weight: 500; font-size: 14px; color: #e2e8f0;">Show Track Info Badge</span>
+                                <p class="setting-desc" style="margin-top: 3px; margin-bottom: 0;">Display a minimal song title &amp; artist pill above the active lyrics.</p>
+                            </div>
+                            <label class="switch">
+                                <input type="checkbox" id="desktop-lyrics-track-info-checkbox">
+                                <span class="slider-round"></span>
+                            </label>
+                        </div>
+                    </div>
                 </div>
             </section>
 
