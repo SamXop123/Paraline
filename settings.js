@@ -130,6 +130,31 @@ document.addEventListener('DOMContentLoaded', () => {
             sunPulse: { label: "Sun Pulse", options: ["on", "off"] },
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
         },
+        bioluminescence: {
+            colorStyle: { label: "Color Style", options: ["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both", "sides"] },
+            density: { label: "Veil Density", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
+        },
+        liquidChrome: {
+            colorStyle: { label: "Color Style", options: ["iridescent", "mercury", "obsidianChrome", "roseTitanium", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both", "sides"] },
+            borderThickness: { label: "Border Thickness", options: ["thin", "medium", "thick", "custom"] },
+            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] },
+            bodyOpacity: { label: "Body Opacity", options: ["clear", "soft", "medium", "solid", "custom"] }
+        },
+        eventHorizon: {
+            colorStyle: { label: "Color Style", options: ["gargantua", "singularity", "crimsonNova", "monolith", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both"] },
+            horizonScale: { label: "Horizon Scale", options: ["subtle", "medium", "grand"] },
+            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
+        },
         patronusMist: {
             colorStyle: { label: "Color Style", options: ["silver", "iceBlue", "moonlight", "twilight", "custom"] },
             edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both", "sides"] },
@@ -203,6 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const customSensitivity = document.getElementById('container-customSensitivity');
         const customSpeed = document.getElementById('container-customSpeed');
         const customGlow = document.getElementById('container-customGlow');
+        const customBody = document.getElementById('container-customBodyOpacity');
         
         const schema = THEMES_SCHEMA[theme];
         let showThick = false, showGap = false, showSens = false, showSpeed = false, showGlow = false;
@@ -256,6 +282,9 @@ document.addEventListener('DOMContentLoaded', () => {
         customSensitivity.style.display = showSens ? 'block' : 'none';
         customSpeed.style.display = showSpeed ? 'block' : 'none';
         if (customGlow) customGlow.style.display = showGlow ? 'block' : 'none';
+        if (customBody) {
+            customBody.style.display = schema && schema.bodyOpacity && Array.isArray(schema.bodyOpacity.options) && schema.bodyOpacity.options.includes('custom') ? 'block' : 'none';
+        }
         updateDotParticlesBeatControlsVisibility();
     }
 
@@ -1484,6 +1513,7 @@ refreshThemeProfiles();
     const sensitivitySlider = document.getElementById('customSensitivity');
     const speedSlider = document.getElementById('customSpeed');
     const glowSlider = document.getElementById('customGlow');
+    const bodySlider = document.getElementById('customBodyOpacity');
     
     thicknessSlider.addEventListener('input', (e) => {
         document.getElementById('val-customThickness').textContent = `${e.target.value}`;
@@ -1509,6 +1539,13 @@ refreshThemeProfiles();
         });
     }
 
+    if (bodySlider) {
+        bodySlider.addEventListener('input', (e) => {
+            const valBody = document.getElementById('val-customBodyOpacity');
+            if (valBody) valBody.textContent = `${e.target.value}%`;
+            dispatchCustomUpdate();
+        });
+    }
     const beatSensitivitySlider = document.getElementById('customBeatSensitivity');
     const reverseStrengthSlider = document.getElementById('customReverseStrength');
     const switchCooldownSlider = document.getElementById('customSwitchCooldown');
@@ -1583,6 +1620,11 @@ refreshThemeProfiles();
         sensitivitySlider.value = themeData.customSensitivity || 30;
         speedSlider.value = themeData.customSpeed || 30;
         if (glowSlider) glowSlider.value = themeData.customGlowStrength || themeData.customGlow || 30;
+        if (bodySlider) {
+            bodySlider.value = themeData.customBodyOpacity || 30;
+            const valBody = document.getElementById('val-customBodyOpacity');
+            if (valBody) valBody.textContent = `${bodySlider.value}%`;
+        }
         
         document.getElementById('val-customThickness').textContent = thicknessSlider.value;
         document.getElementById('val-customGap').textContent = gapSlider.value;
@@ -1668,6 +1710,9 @@ refreshThemeProfiles();
                 themePatch[k] = "custom";
             }
         });
+        if (schema.bodyOpacity && Array.isArray(schema.bodyOpacity.options) && schema.bodyOpacity.options.includes('custom')) {
+            themePatch.bodyOpacity = "custom";
+        }
         speedKeys.forEach(k => {
             if (schema[k] && Array.isArray(schema[k].options) && schema[k].options.includes('custom')) {
                 themePatch[k] = "custom";
@@ -1686,6 +1731,7 @@ refreshThemeProfiles();
             themePatch.customGlow = glowVal;
             themePatch.customGlowStrength = glowVal;
         }
+        if (bodySlider) themePatch.customBodyOpacity = parseInt(bodySlider.value, 10);
 
         if (!cachedSettings[activeTheme]) cachedSettings[activeTheme] = {};
         Object.assign(cachedSettings[activeTheme], themePatch);
@@ -2277,6 +2323,11 @@ refreshThemeProfiles();
             if (activeData.customSpeed) speedSlider.value = activeData.customSpeed;
             if (glowSlider && (activeData.customGlowStrength || activeData.customGlow)) {
                 glowSlider.value = activeData.customGlowStrength || activeData.customGlow;
+            }
+            if (bodySlider && activeData.customBodyOpacity) {
+                bodySlider.value = activeData.customBodyOpacity;
+                const valBody = document.getElementById('val-customBodyOpacity');
+                if (valBody) valBody.textContent = `${bodySlider.value}%`;
             }
             
             document.getElementById('val-customThickness').textContent = thicknessSlider.value;
