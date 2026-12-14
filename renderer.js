@@ -118,6 +118,18 @@ const {
   getFrostbiteAudioMultiplier,
   drawFrostbite
 } = window.ParalineFrostbite || {};
+const {
+  getEventHorizonAudioMultiplier,
+  drawEventHorizon
+} = window.ParalineEventHorizon || {};
+const {
+  getLiquidChromeAudioMultiplier,
+  drawLiquidChrome
+} = window.ParalineLiquidChrome || {};
+const {
+  getBioluminescenceAudioMultiplier,
+  drawBioluminescence
+} = window.ParalineBioluminescence || {};
 
 const TARGET_FPS = 36;
 const FRAME_INTERVAL = 1000 / TARGET_FPS;
@@ -351,6 +363,46 @@ let visualizerState = {
     customColors: ["#4f8fc6", "#8fd0f5", "#eef9ff"],
     customGap: 7,
     customSensitivity: 30,
+    customGlowStrength: 30
+  },
+  eventHorizon: {
+    colorStyle: "gargantua",
+    edgeMode: "bottom",
+    horizonScale: "medium",
+    sensitivity: "medium",
+    motionStyle: "balanced",
+    glowStrength: "medium",
+    customColors: ["#fff7ed", "#f59e0b", "#ea580c"],
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  },
+  liquidChrome: {
+    colorStyle: "iridescent",
+    edgeMode: "bottom",
+    borderThickness: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    bodyOpacity: "soft",
+    customColors: ["#f8fafc", "#67e8f9", "#c084fc"],
+    customThickness: 4,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30,
+    customBodyOpacity: 30
+  },
+  bioluminescence: {
+    colorStyle: "abyssal",
+    edgeMode: "bottom",
+    density: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    customColors: ["#ecfeff", "#2dd4bf", "#4f46e5"],
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
     customGlowStrength: 30
   },
   colorModulation: {
@@ -630,7 +682,7 @@ function buildResolvedThemeSettings(themeId, rawSettings) {
     };
   }
 
-  if (["reactiveBorder", "flowBorder", "sideBars", "flatRipples", "rippleFlow", "edgeCrystals", "sideBraids", "synthwaveHorizon", "patronusMist", "bloodlines", "polaris", "frostbite"].includes(themeId)) {
+  if (["reactiveBorder", "flowBorder", "sideBars", "flatRipples", "rippleFlow", "edgeCrystals", "sideBraids", "synthwaveHorizon", "patronusMist", "bloodlines", "polaris", "frostbite", "eventHorizon", "liquidChrome", "bioluminescence"].includes(themeId)) {
     return {
       ...settings,
       colorStyle: "custom",
@@ -725,6 +777,15 @@ function getPolarisSettings() {
 function getFrostbiteSettings() {
   return getResolvedThemeSettings("frostbite", visualizerState.frostbite || {});
 }
+function getEventHorizonSettings() {
+  return getResolvedThemeSettings("eventHorizon", visualizerState.eventHorizon || {});
+}
+function getLiquidChromeSettings() {
+  return getResolvedThemeSettings("liquidChrome", visualizerState.liquidChrome || {});
+}
+function getBioluminescenceSettings() {
+  return getResolvedThemeSettings("bioluminescence", visualizerState.bioluminescence || {});
+}
 
 function getThemeAudioMultiplier(themeId) {
   if (themeId === "reactiveBorder") {
@@ -774,6 +835,15 @@ function getThemeAudioMultiplier(themeId) {
   }
   if (themeId === "frostbite" && getFrostbiteAudioMultiplier) {
     return getFrostbiteAudioMultiplier(getFrostbiteSettings());
+  }
+  if (themeId === "eventHorizon" && getEventHorizonAudioMultiplier) {
+    return getEventHorizonAudioMultiplier(getEventHorizonSettings());
+  }
+  if (themeId === "liquidChrome" && getLiquidChromeAudioMultiplier) {
+    return getLiquidChromeAudioMultiplier(getLiquidChromeSettings());
+  }
+  if (themeId === "bioluminescence" && getBioluminescenceAudioMultiplier) {
+    return getBioluminescenceAudioMultiplier(getBioluminescenceSettings());
   }
   return getAmbientSensitivityMultiplier(getAmbientWaveSettings());
 }
@@ -1069,7 +1139,7 @@ function updateColorModulation(now, deltaMs) {
 
 function getThemeFrameInterval(themeId) {
   if (themeId === "flowBorder" || themeId === "reactiveBorder" || themeId === "flatRipples" || themeId === "sideBraids" || themeId === "snowBubbleParticles" || themeId === "edgeCrystals" ||
-      themeId === "sideBars" || themeId === "rippleFlow" || themeId === "synthwaveHorizon" || themeId === "patronusMist" || themeId === "bloodlines" || themeId === "polaris" || themeId === "frostbite") {
+      themeId === "sideBars" || themeId === "rippleFlow" || themeId === "synthwaveHorizon" || themeId === "patronusMist" || themeId === "bloodlines" || themeId === "polaris" || themeId === "frostbite" || themeId === "eventHorizon" || themeId === "liquidChrome" || themeId === "bioluminescence") {
     return FLOW_FRAME_INTERVAL;
   }
   if (themeId === "dotParticles" || themeId === "auroraDrift") {
@@ -1257,6 +1327,39 @@ function drawThemeLayer(themeId, activeContext = context, level = smoothedLevel,
       smoothedLevel: level,
       audioBands: bands,
       settings: getFrostbiteSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "eventHorizon" && drawEventHorizon) {
+    drawEventHorizon({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getEventHorizonSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "liquidChrome" && drawLiquidChrome) {
+    drawLiquidChrome({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getLiquidChromeSettings(),
+      performanceMode: visualizerState.performanceMode
+    });
+  } else if (themeId === "bioluminescence" && drawBioluminescence) {
+    drawBioluminescence({
+      context: activeContext,
+      width,
+      height,
+      time,
+      smoothedLevel: level,
+      audioBands: bands,
+      settings: getBioluminescenceSettings(),
       performanceMode: visualizerState.performanceMode
     });
   } else {
@@ -1454,6 +1557,18 @@ function applySettings(nextSettings) {
       ...visualizerState.frostbite,
       ...(nextSettings?.frostbite || {})
     },
+    eventHorizon: {
+      ...visualizerState.eventHorizon,
+      ...(nextSettings?.eventHorizon || {})
+    },
+    liquidChrome: {
+      ...visualizerState.liquidChrome,
+      ...(nextSettings?.liquidChrome || {})
+    },
+    bioluminescence: {
+      ...visualizerState.bioluminescence,
+      ...(nextSettings?.bioluminescence || {})
+    },
     colorModulation: {
       ...visualizerState.colorModulation,
       ...(nextSettings?.colorModulation || {})
@@ -1473,7 +1588,7 @@ function applySettings(nextSettings) {
     }
   };
 
-  if (!["polaris", "frostbite", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "crimsonDusk", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"].includes(visualizerState.selectedTheme)) {
+  if (!["polaris", "frostbite", "eventHorizon", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "crimsonDusk", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines", "liquidChrome", "bioluminescence"].includes(visualizerState.selectedTheme)) {
     visualizerState.selectedTheme = "ambientWave";
   }
 
