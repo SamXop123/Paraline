@@ -5614,22 +5614,39 @@ test("multiMonitorThemes - eventHorizon draws five layered vector passes without
   assert.ok(Math.max(...at(p.photon)) < Math.min(...at(p.dust)));
 
   // Low-contrast ranges.
-  for (const op of p.halo) assert.ok(op.globalAlpha >= 0.05 && op.globalAlpha <= 0.18, `halo ${op.globalAlpha}`);
+  for (const op of p.halo) assert.ok(op.globalAlpha >= 0.07 && op.globalAlpha <= 0.22, `halo ${op.globalAlpha}`);
   for (const op of p.halo) assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0, "halo fades out");
-  for (const op of p.arcHalos) assert.ok(op.globalAlpha <= 0.22 + 1e-9, `arc halo ${op.globalAlpha}`);
-  assert.ok(p.arcHalos.some((op) => op.globalAlpha >= 0.06));
+  // Feathered light curtains: wide, faint strokes (the shockwave arc is a touch brighter).
+  for (const op of p.arcHalos) {
+    assert.ok(op.globalAlpha <= 0.16 + 1e-9, `arc halo ${op.globalAlpha}`);
+    assert.ok(op.lineWidth >= 8, `arc halo width ${op.lineWidth}`);
+  }
+  assert.ok(p.arcHalos.some((op) => op.globalAlpha >= 0.025 - 1e-9 && op.globalAlpha <= 0.11 + 1e-9 && op.lineWidth >= 24), "wide, faint halo strokes");
+  assert.ok(Math.max(...p.arcHalos.filter((op) => op.lineWidth >= 24).map((op) => op.lineWidth)) <= 38 * 1.3 * 1.1 + 1e-9);
   for (const op of p.filaments) {
-    assert.ok(op.lineWidth >= 1 - 1e-9 && op.lineWidth <= 2.4 + 1e-9, `filament width ${op.lineWidth}`);
-    assert.ok(op.globalAlpha >= 0.35 - 1e-9 && op.globalAlpha <= 0.85 + 1e-9, `filament alpha ${op.globalAlpha}`);
+    assert.ok(op.lineWidth >= 0.7 - 1e-9 && op.lineWidth <= 1.35 + 1e-9, `filament width ${op.lineWidth}`);
+    assert.ok(op.globalAlpha >= 0.1 - 1e-9 && op.globalAlpha <= 0.32 + 1e-9, `filament alpha ${op.globalAlpha}`);
   }
   for (const op of p.shadows) {
-    assert.ok(op.globalAlpha >= 0.72 && op.globalAlpha <= 0.88, `shadow ${op.globalAlpha}`);
-    assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0, "shadow fades to clear at the bezel");
+    // A whisper-soft veil: clear at the top curve, strongest mid-way, easing off to the bezel.
+    assert.ok(op.globalAlpha >= 0.08 && op.globalAlpha <= 0.22, `shadow ${op.globalAlpha}`);
+    const stops = op.fillStyle.stops;
+    assert.strictEqual(stopAlpha(stops[0]), 0, "clear at the top of the curve");
+    const peakAt = stops.findIndex((s) => stopAlpha(s) === Math.max(...stops.map(stopAlpha)));
+    assert.ok(peakAt > 0 && peakAt < stops.length - 1, "peaks softly in the middle");
+    assert.ok(stopAlpha(stops[stops.length - 1]) <= 0.4, "eases off toward the bezel and taskbar");
+    assert.ok(op.globalAlpha * Math.max(...stops.map(stopAlpha)) <= 0.22 + 1e-9, "never an opaque dome");
     // The gradient runs from the dome top down to the bezel.
     assert.ok(op.fillStyle.args[1] < op.fillStyle.args[3] && Math.abs(op.fillStyle.args[3] - 1080) < 1e-6);
   }
-  for (const op of p.photon) assert.ok(op.lineWidth >= 1.2 - 1e-9 && op.lineWidth <= 2.2 + 1e-9, `photon ${op.lineWidth}`);
-  for (const op of p.bloom) assert.ok(op.lineWidth >= 4 && op.lineWidth <= 5.5, `bloom ${op.lineWidth}`);
+  for (const op of p.photon) {
+    assert.ok(op.lineWidth >= 0.9 - 1e-9 && op.lineWidth <= 1.5 + 1e-9, `photon ${op.lineWidth}`);
+    assert.ok(op.globalAlpha >= 0.22 - 1e-9 && op.globalAlpha <= 0.68 + 1e-9, `photon alpha ${op.globalAlpha}`);
+  }
+  for (const op of p.bloom) {
+    assert.ok(op.lineWidth >= 8 && op.lineWidth <= 12, `bloom ${op.lineWidth}`);
+    assert.ok(op.globalAlpha >= 0.06 - 1e-9 && op.globalAlpha <= 0.16 + 1e-9, `bloom alpha ${op.globalAlpha}`);
+  }
 
   // Relativistic Doppler asymmetry: the filaments are brighter on the side
   // the plasma orbits toward (the gradient's far end).
@@ -5661,10 +5678,11 @@ test("multiMonitorThemes - eventHorizon keeps the centre of the screen clear", (
   const { getEventHorizonLayout } = window.ParalineEventHorizon;
   loadTheme("eventHorizon.js");
   const extents = ["subtle", "medium", "grand"].map((horizonScale) => getEventHorizonLayout({ horizonScale }, 1920, 1080)[0].extent);
-  assert.deepStrictEqual(extents.map((e) => Math.round(e * 10) / 10), [97.2, 140.4, 183.6]);
+  assert.deepStrictEqual(extents.map((e) => Math.round(e * 10) / 10), [70.2, 102.6, 140.4]);
+  assert.ok(extents[0] < extents[1] && extents[1] < extents[2], "subtle < medium < grand");
   const both = getEventHorizonLayout({ edgeMode: "both", horizonScale: "grand" }, 1920, 1080);
   assert.deepStrictEqual(both.map((e) => e.screen), ["bottom", "top"]);
-  assert.ok(both.every((e) => Math.abs(e.extent - 129.6) < 1e-6), "both edges: 12% each, the central 76% clear");
+  assert.ok(both.every((e) => Math.abs(e.extent - 97.2) < 1e-6), "both edges: 9% each, the central 82% clear");
 
   for (const [width, height] of [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160], [800, 600]]) {
     for (const horizonScale of ["subtle", "medium", "grand"]) {
@@ -5674,8 +5692,8 @@ test("multiMonitorThemes - eventHorizon keeps the centre of the screen clear", (
         let time = runHorizonFrames(polarisTrack(5, { loud: 1.5 }), 0, settings, "quality", { width, height });
         const layout = getEventHorizonLayout(settings, width, height, "quality");
         const extent = layout[0].extent;
-        const fraction = { subtle: 0.09, medium: 0.13, grand: 0.17 }[horizonScale];
-        assert.ok(extent <= height * (edgeMode === "both" ? Math.min(fraction, 0.12) : fraction) + 1e-6);
+        const fraction = { subtle: 0.065, medium: 0.095, grand: 0.13 }[horizonScale];
+        assert.ok(extent <= height * (edgeMode === "both" ? Math.min(fraction, 0.09) : fraction) + 1e-6);
         for (let i = 0; i < 3; i++) {
           const ctx = createHorizonContext();
           drawHorizonFrame(ctx, { time: (time += 1 / 60), smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 }, settings, width, height });
@@ -5831,7 +5849,7 @@ test("multiMonitorThemes - eventHorizon respects seams, mirroring and panoramic 
   assert.strictEqual(horizonFrameAfter(polarisTrack(2), { suppressedEdges: { bottom: true } }).ops.length, 0);
   const stacked = getEventHorizonLayout({ edgeMode: "both", suppressedEdges: { top: true } }, 1920, 1080);
   assert.deepStrictEqual(stacked.map((e) => e.screen), ["bottom"]);
-  assert.ok(Math.abs(stacked[0].extent - 140.4) < 1e-6, "a single remaining edge gets the full extent");
+  assert.ok(Math.abs(stacked[0].extent - 102.6) < 1e-6, "a single remaining edge gets the full extent");
   const topOnly = horizonFrameAfter(polarisTrack(3), { edgeMode: "both", suppressedEdges: { bottom: true } });
   assert.ok(topOnly.ops.every((op) => op.path.every(([, y]) => y <= 200)), "only the top edge draws");
 
@@ -5862,7 +5880,7 @@ test("multiMonitorThemes - eventHorizon respects seams, mirroring and panoramic 
   // Panoramic span: one black hole centred on the whole span.
   const span = (xOffset, extra = {}) => getEventHorizonLayout({ panoramic: { enabled: true, xOffset, spanWidth: 5760, ...extra } }, 1920, 1080)[0];
   assert.deepStrictEqual([0, 1920, 3840].map((x) => span(x).centerX), [2880, 960, -960]);
-  assert.ok(Math.abs(span(1920).radius - 5760 * 0.34) < 1e-6, "sized to the span");
+  assert.ok(Math.abs(span(1920).radius - 5760 * 0.4) < 1e-6, "sized to the span");
   assert.strictEqual(getEventHorizonLayout({ isMirrored: true, panoramic: { enabled: true, xOffset: 0, spanWidth: 5760 } }, 1920, 1080)[0].centerX, 1920 - 2880);
   assert.strictEqual(span(0, { orientation: "vertical" }).centerX, 960, "vertical stacks stay centred");
   assert.strictEqual(getEventHorizonLayout({ panoramic: { enabled: true, xOffset: 1920 } }, 1920, 1080)[0].centerX, 960, "no span width: centred");
@@ -6391,4 +6409,402 @@ test("multiMonitorThemes - liquidChrome freezes on pause, survives clock resets 
   loadTheme("liquidChrome.js");
   runChromeFrames(polarisTrack(8).map((f) => ({ level: f.level })));
   assert.ok(chromeSnapshot().beats >= 6, `${chromeSnapshot().beats} beats from the level only`);
+});
+
+// --- Bioluminescence ---
+
+const BIO_DEFAULTS = {
+  colorStyle: "abyssal",
+  edgeMode: "bottom",
+  density: "medium",
+  motionStyle: "balanced",
+  sensitivity: "medium",
+  glowStrength: "medium",
+  suppressedEdges: { left: false, right: false, top: false, bottom: false },
+  isMirrored: false,
+  panoramic: null
+};
+
+function drawBioFrame(ctx, overrides = {}) {
+  window.ParalineBioluminescence.drawBioluminescence({
+    context: ctx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    performanceMode: "quality",
+    ...overrides,
+    settings: { ...BIO_DEFAULTS, ...(overrides.settings || {}) }
+  });
+}
+
+function runBioFrames(frames, startTime = 0, settings = {}, performanceMode = "quality", size = {}) {
+  let time = startTime;
+  for (const frame of frames) {
+    time += 1 / 60;
+    drawBioFrame(createHorizonQuietContext(), { time, smoothedLevel: frame.level, audioBands: frame.bands, settings, performanceMode, ...size });
+  }
+  return time;
+}
+
+function bioFrameAfter(frames, settings = {}, performanceMode = "quality", size = {}) {
+  loadTheme("bioluminescence.js");
+  const time = runBioFrames(frames.slice(0, -1), 0, settings, performanceMode, size);
+  const last = frames[frames.length - 1];
+  const ctx = createHorizonContext();
+  drawBioFrame(ctx, { time: time + 1 / 60, smoothedLevel: last.level, audioBands: last.bands, settings, performanceMode, ...size });
+  return ctx;
+}
+
+const bioSnapshot = () => window.ParalineBioluminescence.getBioluminescenceSnapshot();
+const bioLayout = (...args) => window.ParalineBioluminescence.getBioluminescenceLayout(...args);
+const bioSilence = (count) => Array.from({ length: count }, () => ({ level: 0, bands: { bass: 0, mids: 0, highs: 0 } }));
+const bioSteady = (count) => Array.from({ length: count }, () => ({ level: 0.4, bands: { bass: 0.3, mids: 0.3, highs: 0.2 } }));
+
+// The five kinds of draw call, in the order they appear.
+function bioPasses(ctx) {
+  const isGradient = (style, kind, stops) => style && typeof style === "object" && style.kind === kind && (!stops || style.stops.length === stops);
+  return {
+    wash: ctx.ops.filter((op) => op.type === "fill" && isGradient(op.fillStyle, "linear")),
+    blooms: ctx.ops.filter((op) => op.type === "fill" && isGradient(op.fillStyle, "radial")),
+    membranes: ctx.ops.filter((op) => op.type === "stroke" && isGradient(op.strokeStyle, "linear", 5)),
+    filaments: ctx.ops.filter((op) => op.type === "stroke" && isGradient(op.strokeStyle, "linear", 3)),
+    motes: ctx.ops.filter((op) => op.type === "fill" && typeof op.fillStyle === "string"),
+    index: (op) => ctx.ops.indexOf(op)
+  };
+}
+
+test("multiMonitorThemes - bioluminescence draws four abyssal layers without shadowBlur", () => {
+  const ctx = bioFrameAfter(polarisTrack(8.4));
+  assert.ok(ctx.ops.every((op) => op.shadowBlur === 0), "no shadowBlur anywhere");
+  assert.strictEqual(ctx.globalAlpha, 1);
+  assert.strictEqual(ctx.saves, ctx.restores);
+  const p = bioPasses(ctx);
+  for (const name of ["wash", "blooms", "membranes", "filaments", "motes"]) assert.ok(p[name].length > 0, name);
+  assert.strictEqual(p.wash.length + p.blooms.length + p.membranes.length + p.filaments.length + p.motes.length, ctx.ops.length);
+  const at = (ops) => ops.map(p.index);
+  assert.ok(Math.max(...at(p.wash)) < Math.min(...at(p.blooms)));
+  assert.ok(Math.max(...at(p.blooms)) < Math.min(...at(p.membranes)));
+  assert.ok(Math.max(...at(p.membranes)) < Math.min(...at(p.filaments)));
+  assert.ok(Math.max(...at(p.filaments)) < Math.min(...at(p.motes)));
+
+  for (const op of p.wash) {
+    assert.ok(op.globalAlpha >= 0.04 && op.globalAlpha <= 0.14, `wash ${op.globalAlpha}`);
+    assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0);
+    assert.strictEqual(op.fillStyle.stops[0][1], "rgba(79, 70, 229, 1)", "deep abyssal indigo at the bezel");
+  }
+  for (const op of [...p.blooms, ...p.membranes]) assert.ok(op.globalAlpha >= 0.04 - 1e-9 && op.globalAlpha <= 0.18 + 1e-9, `veil ${op.globalAlpha}`);
+  for (const op of p.blooms) assert.strictEqual(stopAlpha(op.fillStyle.stops[op.fillStyle.stops.length - 1]), 0, "blooms fade out");
+  for (const op of p.membranes) {
+    const stops = op.strokeStyle.stops.map(stopAlpha);
+    assert.deepStrictEqual([stops[0], stops[4]], [0, 0], "membranes dissolve at their skirts");
+    assert.strictEqual(stops[2], 1);
+  }
+  for (const op of p.filaments) {
+    assert.ok(op.lineWidth >= 0.6 - 1e-9 && op.lineWidth <= 1.4 + 1e-9, `filament width ${op.lineWidth}`);
+    assert.ok(op.globalAlpha >= 0.12 - 1e-9 && op.globalAlpha <= 0.38 + 1e-9, `filament alpha ${op.globalAlpha}`);
+    const stops = op.strokeStyle.stops;
+    assert.strictEqual(stopAlpha(stops[stops.length - 1]), 0, "fades to nothing at the tip");
+    const [x0, y0] = op.path[0];
+    const [x1, y1] = op.path[op.path.length - 1];
+    assert.ok(Math.abs(op.strokeStyle.args[0] - x0) < 1e-6 && Math.abs(op.strokeStyle.args[3] - y1) < 1e-6 && Math.abs(op.strokeStyle.args[2] - x1) < 1e-6 && Math.abs(op.strokeStyle.args[1] - y0) < 1e-6, "gradient runs root to tip");
+  }
+  // Motes: 0.7-2.1 px circles (the arcs record their bounding corners).
+  for (const op of p.motes) {
+    for (let i = 0; i + 2 < op.path.length; i += 3) {
+      const r = (op.path[i + 2][0] - op.path[i + 1][0]) / 2;
+      assert.ok(r >= 0.7 - 1e-9 && r <= 4.2 + 1e-9, `mote radius ${r}`);
+    }
+  }
+  // Bells are organic domes: 3-5 per 1920 px at medium density.
+  const pockets = bioLayout({}, 1920, 1080, "quality", 0.5)[0].pockets.filter((pk) => pk.p >= 0 && pk.p <= 1920);
+  assert.ok(pockets.length >= 3 && pockets.length <= 5, `${pockets.length} bells`);
+});
+
+test("multiMonitorThemes - bioluminescence scales its layers with the performance mode", () => {
+  const count = (mode) => {
+    const ctx = bioFrameAfter(polarisTrack(6, { hats: false }), {}, mode);
+    const p = bioPasses(ctx);
+    const all = bioLayout({}, 1920, 1080, mode)[0].pockets;
+    const visible = all.length;
+    const onScreen = all.filter((pk) => pk.p >= 0 && pk.p <= 1920).length;
+    const halos = p.motes.filter((op) => op.globalAlpha < 0.2).length;
+    return { bloomsPerBell: p.blooms.length / visible, membranesPerBell: p.membranes.length / visible, tendrilsPerBell: p.filaments.length / visible, halos, pockets: onScreen };
+  };
+  const [quality, balanced, performance] = ["quality", "balanced", "performance"].map(count);
+  assert.deepStrictEqual([quality.bloomsPerBell, balanced.bloomsPerBell, performance.bloomsPerBell], [2, 2, 1]);
+  assert.deepStrictEqual([quality.membranesPerBell, balanced.membranesPerBell, performance.membranesPerBell], [6, 4, 1]);
+  assert.deepStrictEqual([quality.tendrilsPerBell, balanced.tendrilsPerBell, performance.tendrilsPerBell], [3, 2, 1]);
+  assert.ok(performance.pockets < quality.pockets, "fewer bells in performance mode");
+  assert.strictEqual(performance.halos, 0, "crisp motes without halos");
+  assert.ok(quality.halos >= 1, "soft mote halos in quality mode");
+  // Balanced: halos only on motes lit by a treble sparkle.
+  const balancedQuiet = bioPasses(bioFrameAfter(polarisTrack(6, { hats: false }), {}, "balanced")).motes;
+  assert.ok(balancedQuiet.every((op) => op.globalAlpha >= 0.2), "no halos without a sparkle in balanced mode");
+});
+
+test("multiMonitorThemes - bioluminescence hugs the edges and keeps the centre clear", () => {
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [3440, 1440], [3840, 2160], [800, 600]]) {
+    for (const edgeMode of ["bottom", "top", "both", "sides"]) {
+      const settings = { edgeMode, density: "high", glowStrength: "strong", sensitivity: "high", motionStyle: "energetic" };
+      loadTheme("bioluminescence.js");
+      let time = runBioFrames(polarisTrack(5, { loud: 1.5 }), 0, settings, "quality", { width, height });
+      const layout = bioLayout(settings, width, height, "quality");
+      for (const edge of layout) {
+        const cross = edge.screen === "top" || edge.screen === "bottom" ? height : width;
+        const scale = Math.max(0.75, Math.min(1.3, Math.min(width, height) / 1080));
+        assert.ok(edge.extent <= 135 * scale + 1e-9 && edge.extent <= cross * 0.125 + 1e-9, "the central 75% stays clear");
+        for (const pocket of edge.pockets) assert.ok(pocket.top < edge.extent && pocket.rim > 0);
+      }
+      const extent = layout[0].extent;
+      for (let i = 0; i < 2; i++) {
+        const ctx = createHorizonContext();
+        drawBioFrame(ctx, { time: (time += 1 / 60), smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 }, settings, width, height });
+        for (const op of ctx.ops) {
+          const pad = op.type === "stroke" ? op.lineWidth / 2 : 0;
+          for (const [x, y] of op.path) {
+            const depth = chromeDepth(x, y, width, height, edgeMode);
+            assert.ok(depth + pad <= extent + 0.5, `${width}x${height} ${edgeMode}: ${op.type} at depth ${depth.toFixed(1)} > ${extent.toFixed(1)}`);
+          }
+        }
+      }
+    }
+  }
+  // At 1080p the veils reach between ~45 and 135 px from the bezel.
+  loadTheme("bioluminescence.js");
+  const tops = (lift) => bioLayout({}, 1920, 1080, "quality", lift)[0].pockets.map((pk) => pk.top);
+  assert.ok(Math.min(...tops(0)) >= 45, `quiet veils ${Math.min(...tops(0)).toFixed(0)} px`);
+  assert.ok(Math.max(...tops(1)) <= 135 && Math.max(...tops(1)) > Math.max(...tops(0)) + 20, "louder veils reach further");
+  // Density spaces the bells.
+  const spacing = (settings) => bioLayout(settings, 1920, 1080, "quality")[0].spacing;
+  assert.ok(spacing({ density: "low" }) > spacing({}) && spacing({}) > spacing({ density: "high" }));
+  assert.ok(Math.abs(spacing({ density: "custom", customGap: 7 }) - spacing({})) < 1e-9);
+});
+
+test("multiMonitorThemes - bioluminescence breathes and surges liquidly on kicks", () => {
+  // Bells breathe on their own, slowly, even in silence.
+  loadTheme("bioluminescence.js");
+  let time = runBioFrames(bioSilence(60));
+  const breathe0 = bioLayout({}, 1920, 1080, "quality")[0].pockets.map((pk) => pk.breathe);
+  time = runBioFrames(bioSilence(180), time);
+  const breathe1 = bioLayout({}, 1920, 1080, "quality")[0].pockets.map((pk) => pk.breathe);
+  assert.ok(breathe0.some((b, i) => Math.abs(b - breathe1[i]) > 0.1), "the bells breathe");
+  assert.strictEqual(bioSnapshot().beats, 0);
+
+  // Level: filaments extend further with the music.
+  const tendrilReach = (frames) => {
+    const p = bioPasses(bioFrameAfter(frames));
+    return Math.max(...p.filaments.map((op) => Math.hypot(op.path[op.path.length - 1][0] - op.path[0][0], op.path[op.path.length - 1][1] - op.path[0][1])));
+  };
+  assert.ok(tendrilReach(polarisTrack(8, { loud: 1.3 })) > tendrilReach(bioSilence(480)) * 1.3, "filaments extend with the level");
+
+  // Kicks: one surge each; a steady tone none.
+  loadTheme("bioluminescence.js");
+  time = runBioFrames(polarisTrack(4));
+  const before = bioSnapshot().beats;
+  runBioFrames(polarisTrack(12).slice(240), time);
+  const beats = bioSnapshot().beats - before;
+  assert.ok(beats >= 13 && beats <= 20, `${beats} beats for 16 kicks`);
+  assert.ok(bioSnapshot().surges.length <= 4);
+  loadTheme("bioluminescence.js");
+  runBioFrames(polarisTrack(10, { kicks: false, hats: false, melody: false }));
+  assert.strictEqual(bioSnapshot().beats, 0);
+
+  // One kick: the centre bell contracts first, then blooms; the surge reaches
+  // the outer bells later. Changes are gradual (no strobing).
+  loadTheme("bioluminescence.js");
+  time = runBioFrames(bioSteady(240));
+  for (let i = 0; i < 10 && bioSnapshot().beats === 0; i++) time = runBioFrames([{ level: 0.5, bands: { bass: 0.9, mids: 0.3, highs: 0.2 } }], time);
+  assert.strictEqual(bioSnapshot().beats, 1);
+  const trace = new Map();
+  let maxStep = 0;
+  let previous = null;
+  for (let f = 0; f < 150; f++) {
+    time = runBioFrames(bioSteady(1), time);
+    const pockets = bioLayout({}, 1920, 1080, "quality")[0].pockets;
+    for (const pk of pockets) {
+      if (!trace.has(pk.k)) trace.set(pk.k, []);
+      trace.get(pk.k).push({ f, u: pk.u, bloom: pk.surge, contract: pk.contract, top: pk.top });
+    }
+    if (previous) for (const pk of pockets) {
+      const old = previous.find((o) => o.k === pk.k);
+      if (old) maxStep = Math.max(maxStep, Math.abs(pk.top - old.top));
+    }
+    previous = pockets;
+  }
+  const tracks = [...trace.values()].filter((t) => t.length === 150);
+  const peakFrame = (t, key) => t.reduce((best, s) => (s[key] > best[key] ? s : best))[ "f" ];
+  const byDistance = tracks.slice().sort((a, b) => Math.abs(a[0].u - 960) - Math.abs(b[0].u - 960));
+  const centre = byDistance[0];
+  const outer = byDistance[byDistance.length - 1];
+  assert.ok(Math.max(...centre.map((s) => s.bloom)) > 0.4, "the centre bell blooms");
+  assert.ok(Math.max(...centre.map((s) => s.contract)) > 0.2, "after contracting");
+  assert.ok(peakFrame(centre, "contract") < peakFrame(centre, "bloom"), "contract, then bloom");
+  assert.ok(peakFrame(outer, "bloom") > peakFrame(centre, "bloom") + 20, "the surge propagates outward along the edge");
+  assert.ok(maxStep < 2.5, `largest per-frame change in a bell ${maxStep.toFixed(2)} px`);
+
+  // The bloom brightens the veils.
+  const veilAlpha = (frames) => bioPasses(bioFrameAfter(frames)).blooms.reduce((s, op) => s + op.globalAlpha, 0);
+  const kick = [...bioSteady(240), ...Array.from({ length: 3 }, () => ({ level: 0.5, bands: { bass: 0.9, mids: 0.3, highs: 0.2 } })), ...bioSteady(24)];
+  assert.ok(veilAlpha(kick) > veilAlpha(bioSteady(267)) * 1.1, "the surge glows through the veils within ~0.4 s of the kick");
+});
+
+test("multiMonitorThemes - bioluminescence mids sway the current, highs wake the plankton", () => {
+  const over = (frames, key, settings = {}) => {
+    loadTheme("bioluminescence.js");
+    runBioFrames(frames.slice(0, 180), 0, settings);
+    const start = bioSnapshot()[key];
+    runBioFrames(frames.slice(180), 3, settings);
+    return bioSnapshot()[key] - start;
+  };
+  const steady = bioSteady(480);
+  const rising = steady.map((f, i) => (i < 180 ? f : { level: 0.4, bands: { bass: 0.3, mids: 0.3 + 0.0015 * (i - 180), highs: 0.2 } }));
+  assert.ok(over(rising, "swayPhase") > over(steady, "swayPhase") * 1.2, "mids sway the tendrils faster");
+  assert.ok(over(rising, "drift") > over(steady, "drift") * 1.2, "mids speed the current");
+  assert.ok(over(steady, "drift") > 0 && over(steady, "swayPhase") > 0, "the water never stops");
+  assert.ok(over(steady, "drift", { motionStyle: "energetic" }) > over(steady, "drift", { motionStyle: "calm" }) * 2);
+  assert.ok(Math.abs(over(steady, "drift", { motionStyle: "custom", customSpeed: 30 }) - over(steady, "drift")) < 1e-9);
+  // The tendrils actually move.
+  const tendrils = (frames) => JSON.stringify(bioPasses(bioFrameAfter(frames)).filaments.map((op) => op.path));
+  assert.notStrictEqual(tendrils(bioSteady(200)), tendrils(bioSteady(230)));
+
+  // Highs: treble transients send sparkle waves through brighter plankton.
+  const sparkles = (hats) => {
+    loadTheme("bioluminescence.js");
+    runBioFrames(polarisTrack(8, { hats }));
+    return bioSnapshot().sparkles;
+  };
+  assert.ok(sparkles(true) >= 8, `${sparkles(true)} treble transients`);
+  assert.ok(sparkles(false) <= 1);
+  const glow = (hats) => {
+    const frames = polarisTrack(8, { hats });
+    loadTheme("bioluminescence.js");
+    let time = runBioFrames(frames.slice(0, -40));
+    let total = 0;
+    for (const frame of frames.slice(-40)) {
+      const ctx = createHorizonContext();
+      drawBioFrame(ctx, { time: (time += 1 / 60), smoothedLevel: frame.level, audioBands: frame.bands });
+      total += bioPasses(ctx).motes.reduce((s, op) => s + op.globalAlpha * op.path.length, 0);
+    }
+    return total;
+  };
+  assert.ok(glow(true) > glow(false) * 1.15, "hi-hats make the plankton sparkle");
+  assert.ok(bioSnapshot().motes > 0);
+});
+
+test("multiMonitorThemes - bioluminescence palettes, glow and sensitivity", () => {
+  loadTheme("bioluminescence.js");
+  const { getBioluminescenceAudioMultiplier, getBioluminescencePalette } = window.ParalineBioluminescence;
+  const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  assert.deepStrictEqual(getBioluminescencePalette({}).map(hex), ["#ecfeff", "#2dd4bf", "#4f46e5"]);
+  assert.deepStrictEqual(getBioluminescencePalette({ colorStyle: "seafoam" }).map(hex), ["#f0fdfa", "#06b6d4", "#1d4ed8"]);
+  assert.deepStrictEqual(getBioluminescencePalette({ colorStyle: "coralViolet" }).map(hex), ["#fdf2f8", "#e879f9", "#4338ca"]);
+  assert.deepStrictEqual(getBioluminescencePalette({ colorStyle: "moonJelly" }).map(hex), ["#f8fafc", "#7dd3fc", "#8b5cf6"]);
+  assert.deepStrictEqual(getBioluminescencePalette({ colorStyle: "nope" }), getBioluminescencePalette({}));
+  assert.deepStrictEqual(getBioluminescencePalette({ colorStyle: "custom", customColors: ["#ff0000", "#00ff00", "#0000ff"] }).map(hex), ["#ff0000", "#00ff00", "#0000ff"]);
+  const two = getBioluminescencePalette({ colorStyle: "custom", customColors: ["#ffffff", "plankton", "#22d3ee"] });
+  assert.deepStrictEqual(two.slice(0, 2).map(hex), ["#ffffff", "#22d3ee"]);
+  assert.ok(two[2].every((v, i) => v <= two[1][i]), "a deepened abyss");
+  const one = getBioluminescencePalette({ colorStyle: "custom", customColors: ["#22d3ee"] });
+  assert.ok(one[0].every((v, i) => v >= one[1][i]) && one[2].every((v, i) => v <= one[1][i]), "pale core, deep abyss");
+  for (const customColors of [["x", 2, null], "#fff", undefined]) {
+    assert.deepStrictEqual(getBioluminescencePalette({ colorStyle: "custom", customColors }), getBioluminescencePalette({}));
+  }
+  assert.deepStrictEqual(["low", "medium", "high"].map((sensitivity) => getBioluminescenceAudioMultiplier({ sensitivity })), [2.2, 3.0, 4.2]);
+  assert.ok(Math.abs(getBioluminescenceAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6) < 1e-9);
+  const glow = (settings) => bioPasses(bioFrameAfter(polarisTrack(3), settings)).blooms.reduce((s, op) => s + op.globalAlpha, 0);
+  assert.ok(glow({ glowStrength: "soft" }) < glow({}) && glow({}) < glow({ glowStrength: "strong" }));
+  assert.ok(Math.abs(glow({ glowStrength: "custom", customGlowStrength: 30 }) - glow({})) < 1e-9);
+});
+
+test("multiMonitorThemes - bioluminescence edges, seams, mirroring and panoramic continuity", () => {
+  loadTheme("bioluminescence.js");
+  const screens = (settings) => bioLayout(settings, 1920, 1080).map((e) => e.screen);
+  assert.deepStrictEqual(screens({}), ["bottom"]);
+  assert.deepStrictEqual(screens({ edgeMode: "top" }), ["top"]);
+  assert.deepStrictEqual(screens({ edgeMode: "both" }), ["bottom", "top"]);
+  assert.deepStrictEqual(screens({ edgeMode: "sides" }), ["left", "right"]);
+  assert.strictEqual(bioFrameAfter(polarisTrack(2), { suppressedEdges: { bottom: true } }).ops.length, 0);
+  assert.deepStrictEqual(screens({ edgeMode: "both", suppressedEdges: { top: true } }), ["bottom"]);
+  assert.deepStrictEqual(screens({ edgeMode: "sides", suppressedEdges: { left: true } }), ["right"]);
+  assert.deepStrictEqual(screens({ edgeMode: "sides", suppressedEdges: { left: true, right: true } }), ["left", "right"], "centre display of three keeps both sides");
+  assert.deepStrictEqual(bioLayout({ edgeMode: "sides", isMirrored: true }, 1920, 1080).map((e) => [e.logical, e.screen]), [["left", "right"], ["right", "left"]]);
+  const sides = bioFrameAfter(polarisTrack(3), { edgeMode: "sides" });
+  assert.ok(sides.ops.every((op) => op.path.every(([x]) => x <= 140 || x >= 1780)), "sides stay at the sides");
+
+  // Mirroring is an exact horizontal flip.
+  const strokePoints = (ctx, flip) => ctx.ops.filter((op) => op.type === "stroke")
+    .map((op) => op.path.map(([x, y]) => [flip ? 1920 - x : x, y].map((v) => v.toFixed(3)).join(",")).sort().join(";")).sort();
+  const plain = bioFrameAfter(polarisTrack(5));
+  const mirrored = bioFrameAfter(polarisTrack(5), { isMirrored: true });
+  assert.strictEqual(mirrored.ops.length, plain.ops.length);
+  assert.deepStrictEqual(strokePoints(mirrored, true), strokePoints(plain, false));
+  plain.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - mirrored.ops[i].globalAlpha) < 1e-9, `op ${i}`));
+
+  // Panoramic: bells continue across the seam between displays.
+  const across = (settings) => {
+    loadTheme("bioluminescence.js");
+    runBioFrames(polarisTrack(6), 0, settings);
+    return bioLayout(settings, 1920, 1080, "quality")[0];
+  };
+  const left = across({ panoramic: { enabled: true, xOffset: 0, spanWidth: 3840 } });
+  const right = across({ panoramic: { enabled: true, xOffset: 1920, spanWidth: 3840 } });
+  const shared = left.pockets.filter((pk) => right.pockets.some((o) => o.k === pk.k));
+  assert.ok(shared.length >= 1, "a bell near the seam shows on both displays");
+  for (const pk of shared) {
+    const other = right.pockets.find((o) => o.k === pk.k);
+    assert.ok(Math.abs(pk.u - other.u) < 1e-6 && Math.abs(pk.top - other.top) < 1e-6 && Math.abs(pk.halfWidth - other.halfWidth) < 1e-6, "the same bell, the same shape");
+    assert.ok(Math.abs(other.p - (pk.p - 1920)) < 1e-6, "at the matching position");
+  }
+  assert.ok(right.pockets.some((pk) => !left.pockets.some((o) => o.k === pk.k)), "each display shows its own part of the span");
+});
+
+test("multiMonitorThemes - bioluminescence freezes on pause, survives clock resets and layers", () => {
+  loadTheme("bioluminescence.js");
+  let time = runBioFrames(polarisTrack(6));
+  const first = createHorizonContext();
+  drawBioFrame(first, { time: (time += 1 / 60), smoothedLevel: 0.6, audioBands: { bass: 0.9, mids: 0.6, highs: 0.8 } });
+  const frozen = bioSnapshot();
+  const shape = (ctx) => JSON.stringify(ctx.ops.map((op) => [op.globalAlpha, op.path]));
+  for (let i = 0; i < 3; i++) {
+    const again = createHorizonContext();
+    drawBioFrame(again, { time, smoothedLevel: 1, audioBands: { bass: 1, mids: 1, highs: 1 } });
+    assert.strictEqual(shape(again), shape(first), "paused frames are identical, motes included");
+    assert.deepStrictEqual(bioSnapshot(), frozen);
+  }
+  drawBioFrame(createHorizonQuietContext(), { time: NaN, smoothedLevel: 1 });
+  assert.deepStrictEqual(bioSnapshot(), frozen);
+  drawBioFrame(createHorizonQuietContext(), { time: 0.5, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(bioSnapshot().simTime - frozen.simTime - 1 / 60) < 1e-9, "clock reset: one small step");
+  const reset = bioSnapshot().simTime;
+  drawBioFrame(createHorizonQuietContext(), { time: 90, smoothedLevel: 0.6 });
+  assert.ok(Math.abs(bioSnapshot().simTime - reset - 0.05) < 1e-9, "long gaps are capped");
+
+  const frames = polarisTrack(5);
+  const last = frames[frames.length - 1];
+  loadTheme("bioluminescence.js");
+  let t = runBioFrames(frames);
+  const direct = createHorizonContext();
+  drawBioFrame(direct, { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  loadTheme("bioluminescence.js");
+  t = runBioFrames(frames);
+  const target = createHorizonContext();
+  drawBioFrame(createLayerProxy(target, 0.5), { time: t + 1 / 60, smoothedLevel: last.level, audioBands: last.bands });
+  assert.strictEqual(target.ops.length, direct.ops.length);
+  target.ops.forEach((op, i) => assert.ok(Math.abs(op.globalAlpha - direct.ops[i].globalAlpha * 0.5) < 1e-9, `op ${i}`));
+  assert.strictEqual(target.shadowBlur, 0);
+  assert.strictEqual(target.saves, target.restores);
+
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  loadTheme("bioluminescence.js");
+  runBioFrames(Array.from({ length: 240 }, () => ({ level: 0.5 })));
+  let s = bioSnapshot();
+  assert.ok(near(s.bass, 0.5) && near(s.mids, 0.5) && near(s.highs, 0.5), JSON.stringify(s));
+  loadTheme("bioluminescence.js");
+  runBioFrames(Array.from({ length: 240 }, () => ({ level: 0.2, bands: { bass: 0.8, mids: NaN, highs: "x" } })));
+  s = bioSnapshot();
+  assert.ok(near(s.bass, 0.8) && near(s.mids, 0.2) && near(s.highs, 0.2), JSON.stringify(s));
+  loadTheme("bioluminescence.js");
+  runBioFrames(polarisTrack(8).map((f) => ({ level: f.level })));
+  assert.ok(bioSnapshot().beats >= 6, `${bioSnapshot().beats} beats from the level only`);
 });
