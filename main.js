@@ -2284,6 +2284,161 @@ function buildFrostbiteMenuItems() {
   ];
 }
 
+function buildEventHorizonMenuItems() {
+  const horizonSettings = visualizerSettings.eventHorizon || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: horizonSettings[key] === option.value,
+      click: () => updateSettings({ eventHorizon: { [key]: option.value } })
+    }))
+  });
+  return [
+    {
+      label: "Event Horizon Settings",
+      enabled: false
+    },
+    radioGroup("Color Style", "colorStyle", [
+      { label: "Gargantua", value: "gargantua" },
+      { label: "Singularity", value: "singularity" },
+      { label: "Crimson Nova", value: "crimsonNova" },
+      { label: "Monolith", value: "monolith" }
+    ]),
+    radioGroup("Edge Mode", "edgeMode", [
+      { label: "Bottom", value: "bottom" },
+      { label: "Top", value: "top" },
+      { label: "Top & Bottom", value: "both" }
+    ]),
+    radioGroup("Horizon Scale", "horizonScale", [
+      { label: "Subtle", value: "subtle" },
+      { label: "Medium", value: "medium" },
+      { label: "Grand", value: "grand" }
+    ]),
+    radioGroup("Sensitivity", "sensitivity", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Motion Style", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Glow Strength", "glowStrength", [
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Strong", value: "strong" }
+    ])
+  ];
+}
+function buildLiquidChromeMenuItems() {
+  const chromeSettings = visualizerSettings.liquidChrome || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: chromeSettings[key] === option.value,
+      click: () => updateSettings({ liquidChrome: { [key]: option.value } })
+    }))
+  });
+  return [
+    {
+      label: "Liquid Chrome Settings",
+      enabled: false
+    },
+    radioGroup("Color Style", "colorStyle", [
+      { label: "Iridescent", value: "iridescent" },
+      { label: "Mercury", value: "mercury" },
+      { label: "Obsidian Chrome", value: "obsidianChrome" },
+      { label: "Rose Titanium", value: "roseTitanium" }
+    ]),
+    radioGroup("Edge Mode", "edgeMode", [
+      { label: "Bottom", value: "bottom" },
+      { label: "Top", value: "top" },
+      { label: "Top & Bottom", value: "both" },
+      { label: "Sides", value: "sides" }
+    ]),
+    radioGroup("Border Thickness", "borderThickness", [
+      { label: "Thin", value: "thin" },
+      { label: "Medium", value: "medium" },
+      { label: "Thick", value: "thick" }
+    ]),
+    radioGroup("Motion Style", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Sensitivity", "sensitivity", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Glow Strength", "glowStrength", [
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Strong", value: "strong" }
+    ]),
+    radioGroup("Body Opacity", "bodyOpacity", [
+      { label: "Clear", value: "clear" },
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Solid", value: "solid" }
+    ])
+  ];
+}
+function buildBioluminescenceMenuItems() {
+  const bioSettings = visualizerSettings.bioluminescence || {};
+  const radioGroup = (label, key, options) => ({
+    label,
+    submenu: options.map((option) => ({
+      label: option.label,
+      type: "radio",
+      checked: bioSettings[key] === option.value,
+      click: () => updateSettings({ bioluminescence: { [key]: option.value } })
+    }))
+  });
+  return [
+    {
+      label: "Bioluminescence Settings",
+      enabled: false
+    },
+    radioGroup("Color Style", "colorStyle", [
+      { label: "Abyssal", value: "abyssal" },
+      { label: "Seafoam", value: "seafoam" },
+      { label: "Coral Violet", value: "coralViolet" },
+      { label: "Moon Jelly", value: "moonJelly" }
+    ]),
+    radioGroup("Edge Mode", "edgeMode", [
+      { label: "Bottom", value: "bottom" },
+      { label: "Top", value: "top" },
+      { label: "Top & Bottom", value: "both" },
+      { label: "Sides", value: "sides" }
+    ]),
+    radioGroup("Veil Density", "density", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Motion Style", "motionStyle", [
+      { label: "Calm", value: "calm" },
+      { label: "Balanced", value: "balanced" },
+      { label: "Energetic", value: "energetic" }
+    ]),
+    radioGroup("Sensitivity", "sensitivity", [
+      { label: "Low", value: "low" },
+      { label: "Medium", value: "medium" },
+      { label: "High", value: "high" }
+    ]),
+    radioGroup("Glow Strength", "glowStrength", [
+      { label: "Soft", value: "soft" },
+      { label: "Medium", value: "medium" },
+      { label: "Strong", value: "strong" }
+    ])
+  ];
+}
 function buildActiveThemeMenuItems() {
   if (visualizerSettings.selectedTheme === "polaris") {
     return buildPolarisMenuItems();
@@ -2291,6 +2446,15 @@ function buildActiveThemeMenuItems() {
 
   if (visualizerSettings.selectedTheme === "frostbite") {
     return buildFrostbiteMenuItems();
+  }
+  if (visualizerSettings.selectedTheme === "eventHorizon") {
+    return buildEventHorizonMenuItems();
+  }
+  if (visualizerSettings.selectedTheme === "liquidChrome") {
+    return buildLiquidChromeMenuItems();
+  }
+  if (visualizerSettings.selectedTheme === "bioluminescence") {
+    return buildBioluminescenceMenuItems();
   }
 
   if (visualizerSettings.selectedTheme === "patronusMist") {
