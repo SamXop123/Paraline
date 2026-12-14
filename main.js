@@ -429,6 +429,9 @@ if (!singleInstanceLock) {
 const THEME_LABELS = {
   polaris: "Polaris",
   frostbite: "Frostbite",
+  eventHorizon: "Event Horizon",
+  liquidChrome: "Liquid Chrome",
+  bioluminescence: "Bioluminescence",
   ambientWave: "Ambient Wave",
   reactiveBorder: "Reactive Border",
   flowBorder: "Flow Border",
@@ -904,7 +907,7 @@ function reloadVisualizer() {
 }
 
 function cycleTheme() {
-  const themes = ["polaris", "frostbite", "ambientWave", "auroraDrift", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "crimsonDusk", "synthwaveHorizon", "patronusMist", "bloodlines"];
+  const themes = ["polaris", "frostbite", "eventHorizon", "ambientWave", "auroraDrift", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "crimsonDusk", "synthwaveHorizon", "patronusMist", "bloodlines", "liquidChrome", "bioluminescence"];
   const currentTheme = visualizerSettings.selectedTheme;
   const currentIndex = themes.indexOf(currentTheme);
   const nextIndex = (currentIndex + 1) % themes.length;
@@ -1426,6 +1429,7 @@ function buildMainThemeMenuItems() {
   const themeOptions = [
     { value: "polaris", label: "Polaris" },
     { value: "frostbite", label: "Frostbite" },
+    { value: "eventHorizon", label: "Event Horizon" },
     { value: "ambientWave", label: "Ambient Wave" },
     { value: "auroraDrift", label: "Aurora Drift" },
     { value: "reactiveBorder", label: "Reactive Border" },
@@ -1440,7 +1444,9 @@ function buildMainThemeMenuItems() {
     { value: "crimsonDusk", label: "Crimson Dusk" },
     { value: "synthwaveHorizon", label: "Synthwave Horizon" },
     { value: "patronusMist", label: "Patronus Mist" },
-    { value: "bloodlines", label: "Bloodlines" }
+    { value: "bloodlines", label: "Bloodlines" },
+    { value: "liquidChrome", label: "Liquid Chrome" },
+    { value: "bioluminescence", label: "Bioluminescence" }
   ];
 
   return themeOptions.map((themeOption) => ({
