@@ -259,11 +259,51 @@ const DEFAULT_SETTINGS = Object.freeze({
     customGap: 7,
     customSensitivity: 30,
     customGlowStrength: 30
+  }),
+  eventHorizon: Object.freeze({
+    colorStyle: "gargantua",
+    edgeMode: "bottom",
+    horizonScale: "medium",
+    sensitivity: "medium",
+    motionStyle: "balanced",
+    glowStrength: "medium",
+    customColors: Object.freeze(["#fff7ed", "#f59e0b", "#ea580c"]),
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
+  }),
+  liquidChrome: Object.freeze({
+    colorStyle: "iridescent",
+    edgeMode: "bottom",
+    borderThickness: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    bodyOpacity: "soft",
+    customColors: Object.freeze(["#f8fafc", "#67e8f9", "#c084fc"]),
+    customThickness: 4,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30,
+    customBodyOpacity: 30
+  }),
+  bioluminescence: Object.freeze({
+    colorStyle: "abyssal",
+    edgeMode: "bottom",
+    density: "medium",
+    motionStyle: "balanced",
+    sensitivity: "medium",
+    glowStrength: "medium",
+    customColors: Object.freeze(["#ecfeff", "#2dd4bf", "#4f46e5"]),
+    customGap: 7,
+    customSensitivity: 30,
+    customSpeed: 30,
+    customGlowStrength: 30
   })
 });
 
-const VALID_MAIN_THEMES = new Set(["polaris", "frostbite", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
-const VALID_SECONDARY_THEMES = new Set(["none", "polaris", "frostbite", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines"]);
+const VALID_MAIN_THEMES = new Set(["polaris", "frostbite", "eventHorizon", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines", "liquidChrome", "bioluminescence"]);
+const VALID_SECONDARY_THEMES = new Set(["none", "polaris", "frostbite", "eventHorizon", "ambientWave", "reactiveBorder", "flowBorder", "sideBars", "crimsonDusk", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "auroraDrift", "synthwaveHorizon", "patronusMist", "bloodlines", "liquidChrome", "bioluminescence"]);
 const VALID_PATRONUS_COLOR_STYLES = new Set(["silver", "iceBlue", "moonlight", "twilight", "custom"]);
 const VALID_PATRONUS_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
 const VALID_PATRONUS_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
@@ -276,6 +316,17 @@ const VALID_POLARIS_FROST = new Set(["off", "subtle", "medium", "rich"]);
 const VALID_FROSTBITE_COLOR_STYLES = new Set(["glacier", "silver", "midnight", "custom"]);
 const VALID_FROSTBITE_EXPANSION = new Set(["subtle", "balanced", "bold"]);
 const VALID_FROSTBITE_REACH = new Set(["subtle", "medium", "deep"]);
+const VALID_EVENT_HORIZON_COLOR_STYLES = new Set(["gargantua", "singularity", "crimsonNova", "monolith", "custom"]);
+const VALID_EVENT_HORIZON_EDGE_MODES = new Set(["bottom", "top", "both"]);
+const VALID_EVENT_HORIZON_SCALES = new Set(["subtle", "medium", "grand"]);
+const VALID_EVENT_HORIZON_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
+const VALID_LIQUID_CHROME_COLOR_STYLES = new Set(["iridescent", "mercury", "obsidianChrome", "roseTitanium", "custom"]);
+const VALID_LIQUID_CHROME_BODY_OPACITY = new Set(["clear", "soft", "medium", "solid", "custom"]);
+const VALID_LIQUID_CHROME_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
+const VALID_LIQUID_CHROME_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
+const VALID_BIOLUMINESCENCE_COLOR_STYLES = new Set(["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"]);
+const VALID_BIOLUMINESCENCE_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
+const VALID_BIOLUMINESCENCE_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
 const VALID_COLOR_MODES = new Set(["manual", "adaptive", "wallpaper"]);
 const VALID_PERFORMANCE_MODES = new Set(["performance", "balanced", "quality"]);
 const VALID_FPS_LIMITS = new Set(["default", "battery", "unlocked"]);
@@ -371,7 +422,10 @@ function createDefaultSettings() {
     patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
     bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] },
     polaris: { ...DEFAULT_SETTINGS.polaris, customColors: [...DEFAULT_SETTINGS.polaris.customColors] },
-    frostbite: { ...DEFAULT_SETTINGS.frostbite, customColors: [...DEFAULT_SETTINGS.frostbite.customColors] }
+    frostbite: { ...DEFAULT_SETTINGS.frostbite, customColors: [...DEFAULT_SETTINGS.frostbite.customColors] },
+    eventHorizon: { ...DEFAULT_SETTINGS.eventHorizon, customColors: [...DEFAULT_SETTINGS.eventHorizon.customColors] },
+    liquidChrome: { ...DEFAULT_SETTINGS.liquidChrome, customColors: [...DEFAULT_SETTINGS.liquidChrome.customColors] },
+    bioluminescence: { ...DEFAULT_SETTINGS.bioluminescence, customColors: [...DEFAULT_SETTINGS.bioluminescence.customColors] }
   };
 }
 
@@ -393,7 +447,10 @@ function createThemeDefaults() {
     patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
     bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] },
     polaris: { ...DEFAULT_SETTINGS.polaris, customColors: [...DEFAULT_SETTINGS.polaris.customColors] },
-    frostbite: { ...DEFAULT_SETTINGS.frostbite, customColors: [...DEFAULT_SETTINGS.frostbite.customColors] }
+    frostbite: { ...DEFAULT_SETTINGS.frostbite, customColors: [...DEFAULT_SETTINGS.frostbite.customColors] },
+    eventHorizon: { ...DEFAULT_SETTINGS.eventHorizon, customColors: [...DEFAULT_SETTINGS.eventHorizon.customColors] },
+    liquidChrome: { ...DEFAULT_SETTINGS.liquidChrome, customColors: [...DEFAULT_SETTINGS.liquidChrome.customColors] },
+    bioluminescence: { ...DEFAULT_SETTINGS.bioluminescence, customColors: [...DEFAULT_SETTINGS.bioluminescence.customColors] }
   };
 }
 
@@ -808,6 +865,61 @@ function sanitizeFrostbite(input = {}) {
   };
 }
 
+// Event Horizon: Sensitivity -> customSensitivity, Motion Style -> customSpeed,
+// Glow Strength -> customGlowStrength. Edge Mode and Horizon Scale are presets.
+function sanitizeEventHorizon(input = {}) {
+  const defaults = DEFAULT_SETTINGS.eventHorizon;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_EVENT_HORIZON_COLOR_STYLES, defaults.colorStyle),
+    edgeMode: pick(input.edgeMode, VALID_EVENT_HORIZON_EDGE_MODES, defaults.edgeMode),
+    horizonScale: pick(input.horizonScale, VALID_EVENT_HORIZON_SCALES, defaults.horizonScale),
+    sensitivity: pick(input.sensitivity, VALID_LEVELS, defaults.sensitivity),
+    motionStyle: pick(input.motionStyle, VALID_EVENT_HORIZON_MOTION_STYLES, defaults.motionStyle),
+    glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, defaults.glowStrength),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed, defaults.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, defaults.customGlowStrength)
+  };
+}
+// Liquid Chrome: Border Thickness -> customThickness, Sensitivity ->
+// customSensitivity, Motion Style -> customSpeed, Glow -> customGlowStrength.
+function sanitizeLiquidChrome(input = {}) {
+  const defaults = DEFAULT_SETTINGS.liquidChrome;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_LIQUID_CHROME_COLOR_STYLES, defaults.colorStyle),
+    edgeMode: pick(input.edgeMode, VALID_LIQUID_CHROME_EDGE_MODES, defaults.edgeMode),
+    borderThickness: pick(input.borderThickness, VALID_BORDER_THICKNESS, defaults.borderThickness),
+    motionStyle: pick(input.motionStyle, VALID_LIQUID_CHROME_MOTION_STYLES, defaults.motionStyle),
+    sensitivity: pick(input.sensitivity, VALID_LEVELS, defaults.sensitivity),
+    glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, defaults.glowStrength),
+    bodyOpacity: pick(input.bodyOpacity, VALID_LIQUID_CHROME_BODY_OPACITY, defaults.bodyOpacity),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customThickness: sanitizeThickness(input.customThickness, defaults.customThickness),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed, defaults.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, defaults.customGlowStrength),
+    customBodyOpacity: sanitizeSensitivity(input.customBodyOpacity, defaults.customBodyOpacity)
+  };
+}
+// Bioluminescence: Density -> Density Gap (customGap), Sensitivity ->
+// customSensitivity, Motion Style -> customSpeed, Glow -> customGlowStrength.
+function sanitizeBioluminescence(input = {}) {
+  const defaults = DEFAULT_SETTINGS.bioluminescence;
+  return {
+    colorStyle: pick(input.colorStyle, VALID_BIOLUMINESCENCE_COLOR_STYLES, defaults.colorStyle),
+    edgeMode: pick(input.edgeMode, VALID_BIOLUMINESCENCE_EDGE_MODES, defaults.edgeMode),
+    density: pick(input.density, VALID_LEVELS, defaults.density),
+    motionStyle: pick(input.motionStyle, VALID_BIOLUMINESCENCE_MOTION_STYLES, defaults.motionStyle),
+    sensitivity: pick(input.sensitivity, VALID_LEVELS, defaults.sensitivity),
+    glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, defaults.glowStrength),
+    customColors: sanitizeCustomColors(input.customColors, [...defaults.customColors]),
+    customGap: sanitizeGap(input.customGap, defaults.customGap),
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, defaults.customSensitivity),
+    customSpeed: sanitizeSpeed(input.customSpeed, defaults.customSpeed),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, defaults.customGlowStrength)
+  };
+}
 function migrateLegacySettings(input = {}) {
   if (VALID_MAIN_THEMES.has(input.selectedTheme) && !input.edgeFlutter) {
     return input;
@@ -1019,7 +1131,10 @@ function sanitizeSettings(input = {}) {
     patronusMist: sanitizePatronusMist(source.patronusMist),
     bloodlines: sanitizeBloodlines(source.bloodlines),
     polaris: sanitizePolaris(source.polaris),
-    frostbite: sanitizeFrostbite(source.frostbite)
+    frostbite: sanitizeFrostbite(source.frostbite),
+    eventHorizon: sanitizeEventHorizon(source.eventHorizon),
+    liquidChrome: sanitizeLiquidChrome(source.liquidChrome),
+    bioluminescence: sanitizeBioluminescence(source.bioluminescence)
   };
 }
 
