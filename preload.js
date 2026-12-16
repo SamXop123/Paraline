@@ -159,6 +159,7 @@ contextBridge.exposeInMainWorld("paralineApp", {
 
 contextBridge.exposeInMainWorld("paralineLyrics", {
   getState: () => ipcRenderer.invoke("lyrics:get-state"),
+  getStatus: () => ipcRenderer.invoke("lyrics:get-status"),
   onStateUpdate: (listener) => {
     const wrapped = (_event, payload) => listener(payload);
     ipcRenderer.on("lyrics:state", wrapped);
@@ -171,6 +172,13 @@ contextBridge.exposeInMainWorld("paralineLyrics", {
     ipcRenderer.on("lyrics:sync", wrapped);
     return () => {
       ipcRenderer.removeListener("lyrics:sync", wrapped);
+    };
+  },
+  onStatusUpdate: (listener) => {
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("lyrics:status", wrapped);
+    return () => {
+      ipcRenderer.removeListener("lyrics:status", wrapped);
     };
   },
   onAudioLevel: (listener) => {
