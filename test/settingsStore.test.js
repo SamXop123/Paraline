@@ -1459,12 +1459,14 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
     opacity: 0.92,
     audioReactive: true,
     showTrackInfo: false,
-    timingOffsetMs: 0
+    timingOffsetMs: 0,
+    pauseHideSeconds: 12
   };
 
   assert.deepStrictEqual(createDefaultSettings().desktopLyrics, defaults);
   assert.deepStrictEqual(sanitizeSettings({}).desktopLyrics, defaults);
   assert.ok(Object.isFrozen(DEFAULT_SETTINGS.desktopLyrics));
+  assert.strictEqual(DEFAULT_SETTINGS.shortcuts.toggleLyrics, "Ctrl+Alt+L");
 
   const dl = (input) => sanitizeSettings({ desktopLyrics: input }).desktopLyrics;
   for (const style of ["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]) {
@@ -1491,7 +1493,8 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
     opacity: 0.05,
     audioReactive: 1,
     showTrackInfo: "true",
-    timingOffsetMs: 12000
+    timingOffsetMs: 12000,
+    pauseHideSeconds: 999
   });
   assert.deepStrictEqual(invalid, {
     enabled: false,
@@ -1504,12 +1507,21 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
     opacity: 0.25,
     audioReactive: true,
     showTrackInfo: false,
-    timingOffsetMs: 3000
+    timingOffsetMs: 3000,
+    pauseHideSeconds: 300
   });
 
-  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, customColor: "#22d3ee" }).fontScale, 0.65);
-  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, customColor: "#22d3ee" }).opacity, 1.0);
-  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, customColor: "#22d3ee" }).timingOffsetMs, -3000);
+  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, pauseHideSeconds: -5, customColor: "#22d3ee" }).fontScale, 0.65);
+  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, pauseHideSeconds: -5, customColor: "#22d3ee" }).opacity, 1.0);
+  assert.strictEqual(dl({ fontScale: 0.1, opacity: 5, timingOffsetMs: -9999.4, pauseHideSeconds: -5, customColor: "#22d3ee" }).timingOffsetMs, -3000);
+  assert.strictEqual(dl({ pauseHideSeconds: -5 }).pauseHideSeconds, 0);
+  assert.strictEqual(dl({ pauseHideSeconds: 30 }).pauseHideSeconds, 30);
   assert.strictEqual(dl({ customColor: "#22d3ee" }).customColor, "#22d3ee");
   assert.deepStrictEqual(sanitizeSettings({ desktopLyrics: "corrupted" }).desktopLyrics, defaults);
+
+  assert.strictEqual(sanitizeSettings({ shortcuts: { toggleLyrics: " none " } }).shortcuts.toggleLyrics, "None");
+  assert.strictEqual(
+    sanitizeSettings({ shortcuts: { togglePause: "Ctrl+Alt+L", toggleLyrics: "Ctrl+Alt+L" } }).shortcuts.toggleLyrics,
+    "None"
+  );
 });
