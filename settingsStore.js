@@ -35,7 +35,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   shortcuts: Object.freeze({
     togglePause: "Ctrl+Alt+P",
     toggleHide: "Ctrl+Alt+H",
-    cycleTheme: "Ctrl+Alt+T"
+    cycleTheme: "Ctrl+Alt+T",
+    toggleLyrics: "Ctrl+Alt+L"
   }),
   performanceMode: "balanced",
   fpsLimit: "default",
@@ -150,7 +151,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     opacity: 0.92,
     audioReactive: true,
     showTrackInfo: false,
-    timingOffsetMs: 0
+    timingOffsetMs: 0,
+    pauseHideSeconds: 12
   }),
   multiMonitor: Object.freeze({
     targetMode: "all",
@@ -1108,6 +1110,11 @@ function sanitizeDesktopLyrics(input = {}) {
     ? Math.round(Math.max(-3000, Math.min(3000, timingOffsetNum)))
     : defaults.timingOffsetMs;
 
+  const pauseHideNum = toFiniteNumber(safeInput.pauseHideSeconds);
+  const pauseHideSeconds = pauseHideNum !== null
+    ? Math.round(Math.max(0, Math.min(300, pauseHideNum)))
+    : defaults.pauseHideSeconds;
+
   return {
     enabled,
     style,
@@ -1119,18 +1126,20 @@ function sanitizeDesktopLyrics(input = {}) {
     opacity,
     audioReactive,
     showTrackInfo,
-    timingOffsetMs
+    timingOffsetMs,
+    pauseHideSeconds
   };
 }
 
 function sanitizeShortcuts(input) {
   const safeInput = (input && typeof input === "object") ? input : {};
-  const keys = ["togglePause", "toggleHide", "cycleTheme"];
+  const keys = ["togglePause", "toggleHide", "cycleTheme", "toggleLyrics"];
 
   const shortcuts = {
     togglePause: typeof safeInput.togglePause === "string" ? safeInput.togglePause : DEFAULT_SETTINGS.shortcuts.togglePause,
     toggleHide: typeof safeInput.toggleHide === "string" ? safeInput.toggleHide : DEFAULT_SETTINGS.shortcuts.toggleHide,
-    cycleTheme: typeof safeInput.cycleTheme === "string" ? safeInput.cycleTheme : DEFAULT_SETTINGS.shortcuts.cycleTheme
+    cycleTheme: typeof safeInput.cycleTheme === "string" ? safeInput.cycleTheme : DEFAULT_SETTINGS.shortcuts.cycleTheme,
+    toggleLyrics: typeof safeInput.toggleLyrics === "string" ? safeInput.toggleLyrics : DEFAULT_SETTINGS.shortcuts.toggleLyrics
   };
 
   // Normalize any casing/whitespace variant of "none" (e.g. "none", "NONE",
