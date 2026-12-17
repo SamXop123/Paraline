@@ -229,11 +229,20 @@ function createLyricsService({ userDataPath = null, fetchImpl = null } = {}) {
     if (!cachePath) return;
 
     try {
+      // Evict oldest non-persisted misses first so transient lookups do not push saved lyrics out of the disk cache.
+      if (memoryCache.size > MAX_CACHE_ENTRIES) {
+        for (const [key, value] of memoryCache.entries()) {
+          if (memoryCache.size <= MAX_CACHE_ENTRIES) break;
+          if (!value || value.persist === false) {
+            memoryCache.delete(key);
+          }
+        }
+      }
       while (memoryCache.size > MAX_CACHE_ENTRIES) {
         const oldestKey = memoryCache.keys().next().value;
         memoryCache.delete(oldestKey);
       }
-      const serializable = {};
+      const serializable = Object.create(null);
       for (const [key, value] of memoryCache.entries()) {
         if (value && value.persist !== false) {
           serializable[key] = value;
@@ -366,7 +375,9 @@ function createLyricsService({ userDataPath = null, fetchImpl = null } = {}) {
       if (result.payload.mode !== "none" || result.payload.instrumental || result.ok) {
         entry.persist = result.payload.mode !== "none" || result.payload.instrumental;
         memoryCache.set(key, entry);
-        saveDiskCache();
+        if (entry.persist) {
+          saveDiskCache();
+        }
       }
 
       return entry;
