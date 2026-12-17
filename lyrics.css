@@ -1,0 +1,190 @@
+:root {
+  --lyric-accent: #38bdf8;
+  --lyric-accent-rgb: 56, 189, 248;
+  --lyric-scale: 1;
+  --lyric-opacity: 0.92;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+  user-select: none;
+  font-family: "Plus Jakarta Sans", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.lyrics-root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  padding: 14px 26px;
+  pointer-events: none;
+  opacity: var(--lyric-opacity);
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.lyrics-root.is-hidden {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale3d(0.97, 0.97, 1);
+}
+
+/* Alignment inside the compact positioned window */
+.lyrics-root.pos-center,
+.lyrics-root.pos-bottom,
+.lyrics-root.pos-top {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.lyrics-root.pos-topLeft,
+.lyrics-root.pos-bottomLeft {
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.lyrics-stage {
+  --beat-scale: 1;
+  --aura-scale: 1;
+  --aura-opacity: 0.5;
+  --line-progress: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  width: fit-content;
+  transform: scale3d(var(--beat-scale), var(--beat-scale), 1);
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.pos-topLeft .lyrics-stage,
+.pos-bottomLeft .lyrics-stage {
+  align-items: flex-start;
+  transform-origin: left center;
+}
+
+/* Pre-feathered radial aura: animated strictly with GPU transform + opacity (0 blur filter passes) */
+.lyrics-aura {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: clamp(240px, 56vw, 480px);
+  height: clamp(88px, 34vh, 176px);
+  transform: translate3d(-50%, -50%, 0) scale3d(var(--aura-scale), var(--aura-scale), 1);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(var(--lyric-accent-rgb), 0.34) 0%,
+    rgba(var(--lyric-accent-rgb), 0.16) 36%,
+    rgba(var(--lyric-accent-rgb), 0.04) 62%,
+    rgba(var(--lyric-accent-rgb), 0) 78%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, opacity;
+}
+
+.style-beatGlow .lyrics-aura,
+.style-kineticPop .lyrics-aura {
+  opacity: var(--aura-opacity);
+}
+
+/* Optional track info badge (zero backdrop-filter readback) */
+.track-pill {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.72);
+  border: 1px solid rgba(var(--lyric-accent-rgb), 0.28);
+  color: rgba(248, 250, 252, 0.9);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.track-pill.is-hidden {
+  display: none;
+}
+
+.track-title {
+  color: #ffffff;
+  font-weight: 600;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-sep {
+  opacity: 0.45;
+}
+
+.track-artist {
+  color: rgba(226, 232, 240, 0.78);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.eq-bars span {
+  width: 2px;
+  border-radius: 2px;
+  background: var(--lyric-accent);
+  height: 10px;
+  transform-origin: bottom center;
+  animation: eqPulse 0.9s ease-in-out infinite;
+}
+
+.eq-bars span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.eq-bars span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+.lyrics-root.is-paused .eq-bars span {
+  animation-play-state: paused;
+}
+
+@keyframes eqPulse {
+  0%, 100% { transform: scaleY(0.32); opacity: 0.65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.lyrics-viewport {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+
