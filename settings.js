@@ -771,6 +771,146 @@ document.addEventListener('DOMContentLoaded', () => {
     const multiMonitorSeamCheckbox = document.getElementById('multi-monitor-seam-checkbox');
     const multiMonitorSplitThemeCheckbox = document.getElementById('multi-monitor-split-theme-checkbox');
 
+    // ----------------------------------------
+    // DESKTOP LYRICS (BETA) BINDINGS
+    // ----------------------------------------
+    const desktopLyricsEnabledCheckbox = document.getElementById('desktop-lyrics-enabled-checkbox');
+    const desktopLyricsControls = document.getElementById('desktop-lyrics-controls');
+    const desktopLyricsStyleSelect = document.getElementById('desktop-lyrics-style-select');
+    const desktopLyricsPositionSelect = document.getElementById('desktop-lyrics-position-select');
+    const desktopLyricsColorModeSelect = document.getElementById('desktop-lyrics-color-mode-select');
+    const desktopLyricsCustomColorRow = document.getElementById('desktop-lyrics-custom-color-row');
+    const desktopLyricsCustomColorInput = document.getElementById('desktop-lyrics-custom-color-input');
+    const desktopLyricsCustomColorLabel = document.getElementById('desktop-lyrics-custom-color-label');
+    const desktopLyricsDisplayModeSelect = document.getElementById('desktop-lyrics-display-mode-select');
+    const desktopLyricsFontScale = document.getElementById('desktop-lyrics-font-scale');
+    const desktopLyricsOpacity = document.getElementById('desktop-lyrics-opacity');
+    const desktopLyricsTimingOffset = document.getElementById('desktop-lyrics-timing-offset');
+    const desktopLyricsPauseHideSelect = document.getElementById('desktop-lyrics-pause-hide-select');
+    const desktopLyricsAudioReactiveCheckbox = document.getElementById('desktop-lyrics-audio-reactive-checkbox');
+    const desktopLyricsTrackInfoCheckbox = document.getElementById('desktop-lyrics-track-info-checkbox');
+    const lyricsShortcutBadge = document.getElementById('lyrics-shortcut-badge');
+    const btnLyricsGotoHotkey = document.getElementById('btn-lyrics-goto-hotkey');
+    const lyricsStatusDot = document.getElementById('lyrics-status-dot');
+    const lyricsStatusTrack = document.getElementById('lyrics-status-track');
+    const lyricsStatusSub = document.getElementById('lyrics-status-sub');
+    const lyricsSyncPill = document.getElementById('lyrics-sync-pill');
+
+    function formatMediaSourceName(rawSource) {
+        if (!rawSource || typeof rawSource !== 'string') return '';
+        let clean = rawSource.trim();
+        const bangIdx = clean.indexOf('!');
+        if (bangIdx !== -1) {
+            clean = clean.slice(0, bangIdx);
+        }
+        clean = clean.replace(/\.exe$/i, '');
+        if (/spotify/i.test(clean)) return 'Spotify';
+        if (/applemusic/i.test(clean)) return 'Apple Music';
+        if (/chrome/i.test(clean)) return 'Chrome';
+        if (/msedge/i.test(clean)) return 'Edge';
+        if (/firefox/i.test(clean)) return 'Firefox';
+        if (/vlc/i.test(clean)) return 'VLC';
+        return clean.split(/[._\\]/).pop() || clean;
+    }
+
+    function renderLyricsStatusCard(st) {
+        if (!lyricsStatusTrack || !lyricsStatusSub || !lyricsSyncPill || !lyricsStatusDot) {
+            return;
+        }
+        if (!st || !st.enabled) {
+            const shortcutLabel = (cachedSettings?.shortcuts?.toggleLyrics && cachedSettings.shortcuts.toggleLyrics !== 'None')
+                ? ` or press ${cachedSettings.shortcuts.toggleLyrics}`
+                : '';
+            lyricsStatusDot.style.background = '#64748b';
+            lyricsStatusDot.style.boxShadow = 'none';
+            lyricsStatusTrack.textContent = 'Desktop Lyrics Disabled';
+            lyricsStatusSub.textContent = `Enable Desktop Lyrics${shortcutLabel} to show live synced lyrics.`;
+            lyricsSyncPill.textContent = 'Off';
+            lyricsSyncPill.style.background = 'rgba(148, 163, 184, 0.14)';
+            lyricsSyncPill.style.color = '#94a3b8';
+            lyricsSyncPill.style.borderColor = 'rgba(148, 163, 184, 0.22)';
+            return;
+        }
+
+        if (!st.active || !st.title) {
+            lyricsStatusDot.style.background = '#f59e0b';
+            lyricsStatusDot.style.boxShadow = '0 0 8px rgba(245, 158, 11, 0.45)';
+            lyricsStatusTrack.textContent = 'Waiting for media playback...';
+            lyricsStatusSub.textContent = 'Play a song in Spotify or any Windows media player.';
+            lyricsSyncPill.textContent = 'Waiting';
+            lyricsSyncPill.style.background = 'rgba(245, 158, 11, 0.14)';
+            lyricsSyncPill.style.color = '#fbbf24';
+            lyricsSyncPill.style.borderColor = 'rgba(245, 158, 11, 0.28)';
+            return;
+        }
+
+        const isPlaying = st.status === 'playing';
+        const src = formatMediaSourceName(st.sourceApp);
+        lyricsStatusDot.style.background = isPlaying ? '#2ecc71' : '#f59e0b';
+        lyricsStatusDot.style.boxShadow = isPlaying
+            ? '0 0 8px rgba(46, 204, 113, 0.55)'
+            : '0 0 8px rgba(245, 158, 11, 0.45)';
+        lyricsStatusTrack.textContent = st.artist ? `${st.title} — ${st.artist}` : st.title;
+        const stateLabel = isPlaying
+            ? 'Playing'
+            : (st.pausedAutoHidden ? 'Paused (auto-hidden on desktop)' : 'Paused');
+        lyricsStatusSub.textContent = src ? `${stateLabel} via ${src}` : stateLabel;
+
+        if (st.lyricsMode === 'synced') {
+            lyricsSyncPill.textContent = st.lineCount > 0 ? `Synced LRC • ${st.lineCount}` : 'Synced LRC';
+            lyricsSyncPill.style.background = 'rgba(0, 212, 255, 0.14)';
+            lyricsSyncPill.style.color = '#38bdf8';
+            lyricsSyncPill.style.borderColor = 'rgba(0, 212, 255, 0.32)';
+        } else if (st.lyricsMode === 'plain') {
+            lyricsSyncPill.textContent = 'Plain Text';
+            lyricsSyncPill.style.background = 'rgba(129, 140, 248, 0.16)';
+            lyricsSyncPill.style.color = '#a5b4fc';
+            lyricsSyncPill.style.borderColor = 'rgba(129, 140, 248, 0.3)';
+        } else if (st.lyricsMode === 'loading') {
+            lyricsSyncPill.textContent = 'Searching...';
+            lyricsSyncPill.style.background = 'rgba(245, 158, 11, 0.14)';
+            lyricsSyncPill.style.color = '#fbbf24';
+            lyricsSyncPill.style.borderColor = 'rgba(245, 158, 11, 0.28)';
+        } else if (st.instrumental) {
+            lyricsSyncPill.textContent = 'Instrumental';
+            lyricsSyncPill.style.background = 'rgba(148, 163, 184, 0.14)';
+            lyricsSyncPill.style.color = '#cbd5e1';
+            lyricsSyncPill.style.borderColor = 'rgba(148, 163, 184, 0.25)';
+        } else {
+            lyricsSyncPill.textContent = 'No Lyrics';
+            lyricsSyncPill.style.background = 'rgba(239, 68, 68, 0.14)';
+            lyricsSyncPill.style.color = '#fca5a5';
+            lyricsSyncPill.style.borderColor = 'rgba(239, 68, 68, 0.28)';
+        }
+    }
+
+    if (btnLyricsGotoHotkey) {
+        btnLyricsGotoHotkey.addEventListener('click', () => {
+            const tweaksBtn = document.querySelector('.nav-btn[data-target="tweaks"]');
+            if (tweaksBtn) tweaksBtn.click();
+            const lyricsHotkeyInput = document.getElementById('hotkey-toggle-lyrics');
+            if (lyricsHotkeyInput) {
+                setTimeout(() => {
+                    lyricsHotkeyInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    lyricsHotkeyInput.focus();
+                }, 60);
+            }
+        });
+    }
+
+    if (window.paralineLyrics) {
+        if (typeof window.paralineLyrics.getStatus === 'function') {
+            window.paralineLyrics.getStatus().then((st) => {
+                renderLyricsStatusCard(st);
+            }).catch(() => {});
+        }
+        if (typeof window.paralineLyrics.onStatusUpdate === 'function') {
+            window.paralineLyrics.onStatusUpdate((st) => {
+                renderLyricsStatusCard(st);
+            });
+        }
+    }
+
     function updateMultiMonitorSetting(patch) {
         if (!window.visualizerSettings) return;
         const currentMulti = cachedSettings.multiMonitor || {};
