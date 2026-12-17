@@ -802,6 +802,203 @@ function getLyricsWindowHwndList() {
   return handles;
 }
 
+let lastLyricsStateBroadcastSig = "";
+let lastLyricsStatusBroadcastSig = "";
+let lastLyricsAudioSentAt = 0;
+let lyricsPausedHideTimer = null;
+let lyricsPausedAutoHidden = false;
+
+function clearLyricsPauseTimer() {
+  if (lyricsPausedHideTimer) {
+    clearTimeout(lyricsPausedHideTimer);
+    lyricsPausedHideTimer = null;
+  }
+}
+
+function buildLyricsStatusPayload() {
+  const enabled = Boolean(visualizerSettings?.desktopLyrics?.enabled);
+  const media = latestMediaState || {};
+  const title = media.title || "";
+  const artist = media.artist || "";
+  const active = Boolean(media.active && title);
+  const lyricsMode = currentLyricsResult ? currentLyricsResult.mode : "none";
+  const lineCount = currentLyricsResult?.mode === "synced"
+    ? (currentLyricsResult.lines?.length || 0)
+    : (currentLyricsResult?.mode === "plain" ? (currentLyricsResult.plainLines?.length || 0) : 0);
+
+  return {
+    enabled,
+    active,
+    status: active ? (media.status || "stopped") : "stopped",
+    pausedAutoHidden: Boolean(lyricsPausedAutoHidden),
+    title,
+    artist,
+    sourceApp: media.sourceApp || "",
+    lyricsMode,
+    instrumental: Boolean(currentLyricsResult?.instrumental),
+    lineCount
+  };
+}
+
+function sendLyricsStatusToSettings(force = false) {
+  if (!settingsWindow || settingsWindow.isDestroyed() || settingsWindow.webContents.isLoading()) {
+    lastLyricsStatusBroadcastSig = "";
+    return;
+  }
+
+  const payload = buildLyricsStatusPayload();
+  const sig = JSON.stringify(payload);
+  if (!force && sig === lastLyricsStatusBroadcastSig) {
+    return;
+  }
+
+  lastLyricsStatusBroadcastSig = sig;
+  settingsWindow.webContents.send("lyrics:status", payload);
+}
+
+function reconcileLyricsPauseAutoHide() {
+  const enabled = Boolean(visualizerSettings?.desktopLyrics?.enabled);
+  const pauseHideSeconds = visualizerSettings?.desktopLyrics?.pauseHideSeconds ?? 12;
+  const isPausedPlayback = Boolean(
+    enabled &&
+    !isQuitting &&
+    latestMediaState?.active &&
+    latestMediaState.status === "paused"
+  );
+
+  if (!isPausedPlayback || pauseHideSeconds <= 0) {
+    clearLyricsPauseTimer();
+    if (lyricsPausedAutoHidden) {
+      lyricsPausedAutoHidden = false;
+      updateLyricsWindowsVisibility();
+      sendLyricsStatusToSettings();
+    }
+    return;
+  }
+
+  if (lyricsPausedAutoHidden || lyricsPausedHideTimer) {
+    return;
+  }
+
+  lyricsPausedHideTimer = setTimeout(() => {
+    lyricsPausedHideTimer = null;
+    if (!isQuitting && visualizerSettings?.desktopLyrics?.enabled && latestMediaState?.status === "paused") {
+      lyricsPausedAutoHidden = true;
+      updateLyricsWindowsVisibility();
+      sendLyricsStatusToSettings();
+    }
+  }, pauseHideSeconds * 1000);
+}
+
+function syncBottomWindowsWithBridge() {
+  const activeWins = getActiveLyricsWindows();
+  const visibleHandles = [];
+  for (const win of activeWins) {
+    if (win.isVisible()) {
+      const hwnd = getNativeHwndString(win);
+      if (hwnd) {
+        visibleHandles.push(hwnd);
+      }
+    }
+  }
+
+  if (audioBridge && typeof audioBridge.setBottomWindows === "function") {
+    audioBridge.setBottomWindows(visibleHandles);
+  }
+}
+
+function shouldShowLyricsWindow() {
+  if (!visualizerSettings?.desktopLyrics?.enabled || isQuitting || lyricsPausedAutoHidden) {
+    return false;
+  }
+  if (!latestMediaState?.active || latestMediaState.status === "stopped" || latestMediaState.status === "closed") {
+    return false;
+  }
+  if (!currentLyricsResult || (currentLyricsResult.mode !== "synced" && currentLyricsResult.mode !== "plain")) {
+    return false;
+  }
+  return true;
+}
+
+function buildLyricsStatePayload() {
+  return {
+    desktopLyrics: visualizerSettings && visualizerSettings.desktopLyrics ? visualizerSettings.desktopLyrics : createDefaultSettings().desktopLyrics,
+    themeAccentColor: resolveThemeAccentColor(visualizerSettings),
+    media: latestMediaState,
+    lyrics: currentLyricsResult,
+    receivedAtMs: Date.now()
+  };
+}
+
+function getLyricsStateSignature(payload) {
+  const lyricsMeta = payload.lyrics
+    ? `${payload.lyrics.trackKey || ""}|${payload.lyrics.mode || ""}|${payload.lyrics.lines?.length || 0}|${payload.lyrics.plainLines?.length || 0}`
+    : "none";
+  return `${JSON.stringify(payload.desktopLyrics)}|${payload.themeAccentColor}|${lyricsMeta}`;
+}
+
+function sendLyricsStateToWindow(targetWindow) {
+  if (!targetWindow || targetWindow.isDestroyed() || targetWindow.webContents.isLoading()) {
+    return;
+  }
+
+  targetWindow.webContents.send("lyrics:state", buildLyricsStatePayload());
+}
+
+function sendLyricsState() {
+  const activeWins = getActiveLyricsWindows();
+  if (activeWins.length === 0) {
+    lastLyricsStateBroadcastSig = "";
+    return;
+  }
+
+  const payload = buildLyricsStatePayload();
+  lastLyricsStateBroadcastSig = getLyricsStateSignature(payload);
+  for (const win of activeWins) {
+    if (!win.webContents.isLoading()) {
+      win.webContents.send("lyrics:state", payload);
+    }
+  }
+}
+
+function sendLyricsStateIfChanged() {
+  const activeWins = getActiveLyricsWindows();
+  if (activeWins.length === 0) {
+    lastLyricsStateBroadcastSig = "";
+    return;
+  }
+
+  const payload = buildLyricsStatePayload();
+  const sig = getLyricsStateSignature(payload);
+  if (sig === lastLyricsStateBroadcastSig) {
+    return;
+  }
+
+  lastLyricsStateBroadcastSig = sig;
+  for (const win of activeWins) {
+    if (!win.webContents.isLoading()) {
+      win.webContents.send("lyrics:state", payload);
+    }
+  }
+}
+
+function sendLyricsSync() {
+  const activeWins = getActiveLyricsWindows();
+  if (activeWins.length === 0) {
+    return;
+  }
+
+  const payload = {
+    media: latestMediaState,
+    receivedAtMs: Date.now()
+  };
+  for (const win of activeWins) {
+    if (!win.webContents.isLoading()) {
+      win.webContents.send("lyrics:sync", payload);
+    }
+  }
+}
+
 // Silent levels are deduplicated: once a silent value has been delivered, more
 // silent values from the same source are only re-sent as a slow keepalive (so
 // the settings meter's 1 s stale timeout never fires and nothing changes on screen).
