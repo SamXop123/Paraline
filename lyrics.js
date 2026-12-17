@@ -309,4 +309,239 @@
     return fragment;
   }
 
+  const POSTER_POWER_WORDS = new Set([
+    "love", "hate", "heart", "soul", "mind", "eyes",
+    "never", "always", "forever", "nothing", "nothin", "everything", "nobody",
+    "someone", "everyone", "alone", "alive", "dead", "die", "live", "cry",
+    "burn", "fire", "fall", "falling", "break", "broken", "gone", "stay",
+    "staying", "leave", "leaving", "home", "dream", "dreams", "truth", "pain",
+    "god", "baby", "time", "world", "night", "light", "dark", "cold", "warm",
+    "free", "real", "miss", "missing", "need", "want", "feel", "feeling",
+    "hold", "kiss", "run", "running", "stop", "stops", "wait", "waiting",
+    "mine", "yours", "only", "zero", "end", "lost", "found",
+    "hurt", "hurts", "bleed", "heaven", "hell", "ghost", "scars", "tears",
+    "fade", "save", "saved", "crazy", "high", "low", "deep", "still", "close",
+    "far", "remember", "forget", "promise", "tonight", "again", "blood", "kissed"
+  ]);
+
+  const POSTER_OPENER_WORDS = new Set([
+    "but", "and", "wait", "now", "no", "yes", "maybe", "look", "listen",
+    "cause", "'cause", "oh", "yeah", "don't", "won't", "can't", "please"
+  ]);
+
+  const POSTER_FILLER_WORDS = new Set([
+    "a", "an", "the", "to", "of", "in", "on", "at", "by", "for", "with",
+    "from", "as", "is", "am", "are", "was", "were", "be", "been", "do",
+    "did", "does", "have", "has", "had", "that", "this", "these", "those",
+    "i", "we", "us", "me",
+    "it", "its", "it's", "if", "or", "when", "where", "while", "ever", "just",
+    "so", "than", "then", "not", "my", "your", "our", "their", "he", "she",
+    "they", "them", "him", "her", "i'm", "you're", "we're"
+  ]);
+
+  function normalizePosterWord(raw) {
+    return String(raw || "").replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, "").toLowerCase();
+  }
+
+  function scorePosterWord(raw, idx, total) {
+    const clean = normalizePosterWord(raw);
+    if (!clean) return -5;
+
+    let score = 0;
+    if (POSTER_POWER_WORDS.has(clean)) score += 5.5;
+    if (clean === "you") score += 2.6;
+    if (POSTER_FILLER_WORDS.has(clean)) score -= 2.4;
+    if (idx === 0 && total >= 4 && POSTER_OPENER_WORDS.has(clean)) score += 3.6;
+
+    // Climax position in second half of phrase beats early pronouns/auxiliaries
+    if (idx >= Math.floor(total * 0.52)) {
+      score += 2.2;
+    }
+
+    if (clean.length >= 6 && !POSTER_FILLER_WORDS.has(clean)) {
+      score += 1.9;
+    } else if (clean.length <= 4 && !POSTER_FILLER_WORDS.has(clean)) {
+      score += 0.9;
+    }
+
+    if (/[!?]$/.test(raw)) score += 2.4;
+    if (/[,;:]$/.test(raw)) score += 0.7;
+
+    return score;
+  }
+
+  function packPosterRun(indices, words, rows) {
+    if (indices.length === 0) return;
+
+    const joinLen = (arr) => arr.reduce((sum, i, pos) => sum + words[i].length + (pos > 0 ? 1 : 0), 0);
+    let cursor = 0;
+    while (cursor < indices.length) {
+      const remainingCount = indices.length - cursor;
+      const sliceAll = indices.slice(cursor);
+      const totalChars = joinLen(sliceAll);
+
+      let take = remainingCount;
+      if (totalChars > 19 || remainingCount > 4) {
+        // Choose balanced 2-4 word chunk targeting 12-18 chars
+        let bestTake = Math.min(remainingCount, 3);
+        for (let k = 2; k <= Math.min(4, remainingCount); k++) {
+          const chunk = indices.slice(cursor, cursor + k);
+          const chars = joinLen(chunk);
+          bestTake = k;
+          if (chars >= 11 && chars <= 18) {
+            // Avoid trailing tiny filler word when more words remain and split stays healthy
+            const tailClean = normalizePosterWord(words[indices[cursor + k - 1]]);
+            if (remainingCount - k >= 2 && POSTER_FILLER_WORDS.has(tailClean) && k >= 3) {
+              bestTake = k - 1;
+            }
+            break;
+          }
+          if (chars > 18) {
+            bestTake = Math.max(2, k - 1);
+            break;
+          }
+        }
+        // Avoid stranding a lone 1-word leftover if previous chunk could share cleanly
+        if (remainingCount - bestTake === 1 && joinLen(indices.slice(cursor)) <= 22) {
+          bestTake = remainingCount;
+        }
+        take = bestTake;
+      }
+
+      const rowIndices = indices.slice(cursor, cursor + take);
+      const textLen = joinLen(rowIndices);
+      const tier = take === 1
+        ? (rowIndices[0] === words.length - 1 ? "medium" : "large")
+        : (textLen >= 15 || take >= 4 ? "small" : "medium");
+
+      rows.push({
+        wordIndices: rowIndices,
+        tier
+      });
+      cursor += take;
+    }
+  }
+
+  function buildPosterRows(text) {
+    if (text === posterLayoutCacheKey && posterLayoutCache.length > 0) {
+      return posterLayoutCache;
+    }
+
+    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      posterLayoutCacheKey = text;
+      posterLayoutCache = [];
+      return posterLayoutCache;
+    }
+
+    if (words.length === 1) {
+      posterLayoutCacheKey = text;
+      posterLayoutCache = [{ wordIndices: [0], tier: "hero" }];
+      return posterLayoutCache;
+    }
+
+    if (words.length === 2) {
+      const s0 = scorePosterWord(words[0], 0, 2);
+      const s1 = scorePosterWord(words[1], 1, 2);
+      const heroIdx = s1 >= s0 ? 1 : 0;
+      posterLayoutCacheKey = text;
+      posterLayoutCache = [
+        { wordIndices: [0], tier: heroIdx === 0 ? "hero" : "large" },
+        { wordIndices: [1], tier: heroIdx === 1 ? "hero" : "medium" }
+      ];
+      return posterLayoutCache;
+    }
+
+    const scores = words.map((w, i) => scorePosterWord(w, i, words.length));
+    let heroIdx = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < words.length; i++) {
+      // Avoid making idx 0 the primary hero when phrase has >=4 words and a strong climax word later
+      const adj = (words.length >= 4 && i === 0) ? scores[i] - 2.0 : scores[i];
+      if (adj > bestScore) {
+        bestScore = adj;
+        heroIdx = i;
+      }
+    }
+
+    const standalone = new Set([heroIdx]);
+    const clean0 = normalizePosterWord(words[0]);
+    if (words.length >= 5 && heroIdx >= 2 && (POSTER_OPENER_WORDS.has(clean0) || scores[0] >= 3.0)) {
+      standalone.add(0);
+    }
+
+    // Also isolate closing payoff word when hero sits right before the end (e.g. "YOU / LEAVING", "LOVE / YOU")
+    if (heroIdx === words.length - 2 && words[words.length - 1].length >= 2) {
+      standalone.add(words.length - 1);
+    }
+
+    const rows = [];
+    let buffer = [];
+    for (let i = 0; i < words.length; i++) {
+      if (standalone.has(i)) {
+        if (buffer.length > 0) {
+          packPosterRun(buffer, words, rows);
+          buffer = [];
+        }
+        let tier = "large";
+        if (i === heroIdx) {
+          tier = "hero";
+        } else if (i === words.length - 1 && words[i].length <= words[heroIdx].length && scores[i] < scores[heroIdx]) {
+          tier = "medium";
+        }
+        rows.push({ wordIndices: [i], tier });
+      } else {
+        buffer.push(i);
+      }
+    }
+    if (buffer.length > 0) {
+      packPosterRun(buffer, words, rows);
+    }
+
+    posterLayoutCacheKey = text;
+    posterLayoutCache = rows;
+    return rows;
+  }
+
+  function measureOpticalWidthFactor(str) {
+    let sum = 0;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i].toUpperCase();
+      if (ch === " ") sum += 0.30;
+      else if ("I1!'.,|".includes(ch)) sum += 0.34;
+      else if ("MW".includes(ch)) sum += 0.84;
+      else if ("ABCDEFGHJKLNOPQRSTUVXYZ".includes(ch)) sum += 0.63;
+      else sum += 0.56;
+    }
+    return Math.max(1.4, sum);
+  }
+
+  function computePosterRowSizes(rows, words, fontScale) {
+    const scale = Math.max(0.65, Math.min(1.8, fontScale || 1.0));
+    const targetBlockWidth = 285 * Math.min(1.35, 0.72 + scale * 0.28);
+
+    const bounds = {
+      hero: [34 * scale, 74 * scale],
+      large: [26 * scale, 60 * scale],
+      medium: [18 * scale, 36 * scale],
+      small: [14 * scale, 22 * scale]
+    };
+
+    const sizes = rows.map((row) => {
+      const rowText = row.wordIndices.map((idx) => words[idx]).join(" ");
+      const optical = measureOpticalWidthFactor(rowText);
+      const fitPx = targetBlockWidth / optical;
+      const [minPx, maxPx] = bounds[row.tier] || bounds.medium;
+      return Math.max(minPx, Math.min(maxPx, fitPx));
+    });
+
+    const totalHeight = sizes.reduce((acc, px) => acc + px * 0.92, 0);
+    const maxStageHeight = 360 * Math.min(1.35, 0.72 + scale * 0.28);
+    if (totalHeight > maxStageHeight && totalHeight > 0) {
+      const shrink = maxStageHeight / totalHeight;
+      return sizes.map((px) => Math.max(12, px * shrink));
+    }
+    return sizes;
+  }
+
 })();
