@@ -815,4 +815,90 @@
     }
   }
 
+  function updateStageAudioVars() {
+    const nextBeatScale = (1 + smoothBass * 0.032).toFixed(3);
+    const nextAuraScale = (0.94 + smoothBass * 0.34).toFixed(3);
+    const nextAuraOpacity = Math.min(1, 0.38 + smoothBass * 0.52).toFixed(2);
+
+    if (nextBeatScale !== lastBeatScaleStr) {
+      lastBeatScaleStr = nextBeatScale;
+      stageEl.style.setProperty("--beat-scale", nextBeatScale);
+    }
+    if (nextAuraScale !== lastAuraScaleStr) {
+      lastAuraScaleStr = nextAuraScale;
+      stageEl.style.setProperty("--aura-scale", nextAuraScale);
+    }
+    if (nextAuraOpacity !== lastAuraOpacityStr) {
+      lastAuraOpacityStr = nextAuraOpacity;
+      stageEl.style.setProperty("--aura-opacity", nextAuraOpacity);
+    }
+  }
+
+  function renderFrame() {
+    const cfg = state.desktopLyrics || {};
+    const media = state.media || {};
+    const songTimeMs = getCurrentSongTimeMs();
+    const activeState = cfg.enabled && media.active && media.status !== "stopped" && media.status !== "closed"
+      ? findActiveLineState(songTimeMs)
+      : null;
+
+    if (!activeState) {
+      rootEl.classList.add("is-hidden");
+      return false;
+    }
+
+    rootEl.classList.remove("is-hidden");
+    renderLinesView(activeState);
+    updateStageAudioVars();
+    return true;
+  }
+
+  function tick(nowPerf) {
+    rafId = null;
+
+    if (nowPerf - lastTickPerf < FRAME_INTERVAL_MS) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+    lastTickPerf = nowPerf;
+
+    const cfg = state.desktopLyrics || {};
+    const media = state.media || {};
+    const reactiveEnabled = cfg.audioReactive !== false && media.status === "playing";
+
+    if (!reactiveEnabled) {
+      smoothAudio = smoothAudio > 0.005 ? smoothAudio * 0.72 : 0;
+      smoothBass = smoothBass > 0.005 ? smoothBass * 0.7 : 0;
+    } else {
+      smoothAudio *= 0.9;
+      smoothBass *= 0.84;
+    }
+
+    const visible = renderFrame();
+    const stillPlaying = visible && media.status === "playing";
+    const stillSettling = visible && (smoothAudio > 0.005 || smoothBass > 0.005);
+
+    if (stillPlaying || stillSettling) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  function scheduleTick() {
+    if (rafId !== null) {
+      return;
+    }
+    const cfg = state.desktopLyrics || {};
+    const media = state.media || {};
+    if (!cfg.enabled || !media.active || media.status === "stopped" || media.status === "closed") {
+      renderFrame();
+      return;
+    }
+    if (media.status === "playing" || smoothAudio > 0.005 || smoothBass > 0.005) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      // Paused with settled audio: render the paused line once and stay asleep cleanly.
+      renderFrame();
+    }
+  }
+
 })();
