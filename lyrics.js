@@ -650,7 +650,10 @@
 
     const fontScale = Number(state.desktopLyrics?.fontScale) || 1.0;
     const scaleSig = style === "posterPunch" ? `|${fontScale.toFixed(2)}` : "";
-    const sig = `${style}|${idx}|${lineState.interlude ? "1" : "0"}|${activeText}|${next1}${scaleSig}`;
+    const contextSig = style === "depth3d"
+      ? `|${prev2}|${prev1}|${next2}`
+      : (style === "frostedEditorial" ? `|${prev1}` : "");
+    const sig = `${style}|${idx}|${lineState.interlude ? "1" : "0"}|${activeText}|${next1}${contextSig}${scaleSig}`;
     if (sig !== lastRenderedSignature) {
       lastRenderedSignature = sig;
       lastWordSignature = "";
@@ -912,7 +915,6 @@
       receivedPerfMs: performance.now()
     };
     applyThemeStyles();
-    lastRenderedSignature = "";
     renderFrame();
     scheduleTick();
   }
