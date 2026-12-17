@@ -1255,6 +1255,107 @@ function reconcileLyricsWindows() {
   sendLyricsState();
 }
 
+function reconcileDesktopLyricsState() {
+  const enabled = Boolean(visualizerSettings?.desktopLyrics?.enabled);
+  if (!enabled) {
+    clearLyricsPauseTimer();
+    lyricsPausedAutoHidden = false;
+  }
+
+  if (audioBridge && typeof audioBridge.setMediaEnabled === "function") {
+    audioBridge.setMediaEnabled(enabled);
+  }
+
+  reconcileLyricsWindows();
+
+  if (enabled && latestMediaState.active && latestMediaState.title) {
+    handleMediaSessionUpdate(latestMediaState);
+  }
+
+  reconcileLyricsPauseAutoHide();
+  sendLyricsStatusToSettings();
+}
+
+function handleMediaSessionUpdate(media) {
+  if (!media || typeof media !== "object") {
+    return;
+  }
+
+  latestMediaState = media;
+
+  if (!visualizerSettings?.desktopLyrics?.enabled) {
+    sendLyricsStatusToSettings();
+    return;
+  }
+
+  if (!media.active || !media.title) {
+    currentLyricsTrackKey = "";
+    currentLyricsResult = null;
+    clearLyricsPauseTimer();
+    lyricsPausedAutoHidden = false;
+    updateLyricsWindowsVisibility();
+    sendLyricsSync();
+    sendLyricsStatusToSettings();
+    return;
+  }
+
+  const trackKey = `${String(media.title).trim().toLowerCase()}::${String(media.artist || "").trim().toLowerCase()}`;
+  if (trackKey !== currentLyricsTrackKey) {
+    currentLyricsTrackKey = trackKey;
+    clearLyricsPauseTimer();
+    lyricsPausedAutoHidden = false;
+    currentLyricsResult = {
+      mode: "loading",
+      instrumental: false,
+      lines: [],
+      plainLines: [],
+      trackKey
+    };
+    updateLyricsWindowsVisibility();
+    sendLyricsState();
+    reconcileLyricsPauseAutoHide();
+    sendLyricsStatusToSettings();
+
+    if (lyricsService) {
+      lyricsService.getLyricsForTrack(media).then((result) => {
+        if (currentLyricsTrackKey !== trackKey) {
+          return;
+        }
+        currentLyricsResult = {
+          ...result,
+          trackKey
+        };
+        updateLyricsWindowsVisibility();
+        sendLyricsState();
+        reconcileLyricsPauseAutoHide();
+        sendLyricsStatusToSettings();
+      }).catch((err) => {
+        if (currentLyricsTrackKey !== trackKey) {
+          return;
+        }
+        console.error("[Paraline] Lyrics lookup failed:", err);
+        currentLyricsResult = {
+          mode: "none",
+          instrumental: false,
+          lines: [],
+          plainLines: [],
+          trackKey
+        };
+        updateLyricsWindowsVisibility();
+        sendLyricsState();
+        reconcileLyricsPauseAutoHide();
+        sendLyricsStatusToSettings();
+      });
+    }
+    return;
+  }
+
+  reconcileLyricsPauseAutoHide();
+  updateLyricsWindowsVisibility();
+  sendLyricsSync();
+  sendLyricsStatusToSettings();
+}
+
 // Silent levels are deduplicated: once a silent value has been delivered, more
 // silent values from the same source are only re-sent as a slow keepalive (so
 // the settings meter's 1 s stale timeout never fires and nothing changes on screen).
@@ -1262,6 +1363,7 @@ const SILENT_AUDIO_LEVEL = 0.002;
 const SILENT_KEEPALIVE_MS = 500;
 const lastAudioSend = {
   overlay: { value: null, source: null, at: 0 },
+  lyrics: { value: null, source: null, at: 0 },
   settings: { value: null, source: null, at: 0, isPaused: null }
 };
 
@@ -1309,6 +1411,29 @@ function sendAudioLevel(value, source, bands = null) {
       : { value, source };
     for (const overlayWindow of getActiveOverlayWindows()) {
       overlayWindow.webContents.send("audio-level", payload);
+    }
+  }
+
+  const activeLyricsWindows = getActiveLyricsWindows();
+  const hasVisibleLyricsWindow = activeLyricsWindows.some((w) => w.isVisible());
+  const lyricsAudioActive = Boolean(
+    visualizerSettings?.desktopLyrics?.enabled &&
+    visualizerSettings?.desktopLyrics?.audioReactive !== false &&
+    latestMediaState?.active &&
+    latestMediaState?.status === "playing" &&
+    hasVisibleLyricsWindow
+  );
+  if (!lyricsAudioActive) {
+    resetAudioSendState(lastAudioSend.lyrics);
+  } else if (now - lastLyricsAudioSentAt >= 32 && shouldSendAudioLevel(lastAudioSend.lyrics, value, source, now, true, validBands)) {
+    lastLyricsAudioSentAt = now;
+    const payload = validBands
+      ? { value, source, bass: validBands.bass, mids: validBands.mids, highs: validBands.highs }
+      : { value, source };
+    for (const lyricsWindow of activeLyricsWindows) {
+      if (lyricsWindow.isVisible()) {
+        lyricsWindow.webContents.send("audio-level", payload);
+      }
     }
   }
 
@@ -1378,6 +1503,7 @@ function sendVisualizerSettings() {
   }
 
   sendVisualizerSettingsToWindow(settingsWindow, null);
+  sendLyricsStateIfChanged();
 }
 
 function mergeSettingsPatch(currentSettings, patch) {
