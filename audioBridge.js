@@ -192,6 +192,9 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
         ? [path.join(process.resourcesPath, "audio-helper", "Paraline.AudioBridge.exe")]
         : []),
       path.join(appPath, "build", "audio-helper", "Paraline.AudioBridge.exe"),
+      path.join(appPath, "audio-helper", "bin", "Release", "net8.0-windows10.0.19041.0", "win-x64", "publish", "Paraline.AudioBridge.exe"),
+      path.join(appPath, "audio-helper", "bin", "Debug", "net8.0-windows10.0.19041.0", "Paraline.AudioBridge.exe"),
+      path.join(appPath, "audio-helper", "bin", "Release", "net8.0-windows10.0.19041.0", "Paraline.AudioBridge.exe"),
       path.join(appPath, "audio-helper", "bin", "Release", "net8.0-windows", "win-x64", "publish", "Paraline.AudioBridge.exe"),
       path.join(appPath, "audio-helper", "bin", "Debug", "net8.0-windows", "Paraline.AudioBridge.exe"),
       path.join(appPath, "audio-helper", "bin", "Release", "net8.0-windows", "Paraline.AudioBridge.exe")
