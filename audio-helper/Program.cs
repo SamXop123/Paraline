@@ -147,8 +147,20 @@ internal static class Program
 internal static class WallpaperPollingControl
 {
     private static int _enabled;
+    private static int _mediaEnabled;
+    private static readonly object BottomWindowsLock = new();
+    private static IntPtr[] _bottomWindows = Array.Empty<IntPtr>();
 
     internal static bool Enabled => Volatile.Read(ref _enabled) == 1;
+    internal static bool MediaEnabled => Volatile.Read(ref _mediaEnabled) == 1;
+
+    internal static IntPtr[] GetBottomWindows()
+    {
+        lock (BottomWindowsLock)
+        {
+            return _bottomWindows;
+        }
+    }
 
     internal static void StartReading()
     {
@@ -174,16 +186,60 @@ internal static class WallpaperPollingControl
                 root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("type", out JsonElement type) ||
                 type.ValueKind != JsonValueKind.String ||
-                type.GetString() != "wallpaper-enabled" ||
-                !root.TryGetProperty("value", out JsonElement value) ||
-                (value.ValueKind != JsonValueKind.True && value.ValueKind != JsonValueKind.False)
+                !root.TryGetProperty("value", out JsonElement value)
             )
             {
                 return false;
             }
 
-            Volatile.Write(ref _enabled, value.GetBoolean() ? 1 : 0);
-            return true;
+            string? commandType = type.GetString();
+            if (commandType == "wallpaper-enabled")
+            {
+                if (value.ValueKind != JsonValueKind.True && value.ValueKind != JsonValueKind.False)
+                {
+                    return false;
+                }
+                Volatile.Write(ref _enabled, value.GetBoolean() ? 1 : 0);
+                return true;
+            }
+
+            if (commandType == "media-enabled")
+            {
+                if (value.ValueKind != JsonValueKind.True && value.ValueKind != JsonValueKind.False)
+                {
+                    return false;
+                }
+                bool enabled = value.GetBoolean();
+                Volatile.Write(ref _mediaEnabled, enabled ? 1 : 0);
+                return true;
+            }
+
+            if (commandType == "bottom-windows")
+            {
+                if (value.ValueKind != JsonValueKind.Array)
+                {
+                    return false;
+                }
+                var handles = new List<IntPtr>();
+                foreach (JsonElement item in value.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && long.TryParse(item.GetString(), out long parsed) && parsed != 0)
+                    {
+                        handles.Add((IntPtr)parsed);
+                    }
+                    else if (item.ValueKind == JsonValueKind.Number && item.TryGetInt64(out long numeric) && numeric != 0)
+                    {
+                        handles.Add((IntPtr)numeric);
+                    }
+                }
+                lock (BottomWindowsLock)
+                {
+                    _bottomWindows = handles.ToArray();
+                }
+                return true;
+            }
+
+            return false;
         }
         catch (JsonException)
         {
