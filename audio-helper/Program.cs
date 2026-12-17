@@ -52,6 +52,7 @@ internal static class Program
         double nextFrameMs = 0;
 
         WallpaperPollingControl.StartReading();
+        WindowZOrderHelper.Start();
 
         while (true)
         {
@@ -236,6 +237,7 @@ internal static class WallpaperPollingControl
                 {
                     _bottomWindows = handles.ToArray();
                 }
+                WindowZOrderHelper.EnforceNow(true);
                 return true;
             }
 
@@ -340,6 +342,161 @@ internal static class WindowZOrderHelper
             || className == "ApplicationFrameInputSinkWindow";
     }
 
+    private static (IntPtr InsertAfter, bool AllCorrect) InspectBottomZOrder(HashSet<IntPtr> managedSet)
+    {
+        var classBuf = new System.Text.StringBuilder(64);
+        IntPtr lastNormalApp = IntPtr.Zero;
+        bool sawDesktop = false;
+        var seenManagedBeforeDesktop = new HashSet<IntPtr>();
+        bool anyNormalAfterManaged = false;
+
+        IntPtr cursor = GetTopWindow(IntPtr.Zero);
+        int steps = 0;
+
+        while (cursor != IntPtr.Zero && steps < 512)
+        {
+            steps++;
+
+            if (managedSet.Contains(cursor))
+            {
+                if (!sawDesktop)
+                {
+                    seenManagedBeforeDesktop.Add(cursor);
+                }
+                cursor = GetWindow(cursor, GwHwndNext);
+                continue;
+            }
+
+            if ((GetWindowLong(cursor, GwlExstyle) & WsExTopmost) != 0)
+            {
+                cursor = GetWindow(cursor, GwHwndNext);
+                continue;
+            }
+
+            if (!IsWindowVisible(cursor))
+            {
+                cursor = GetWindow(cursor, GwHwndNext);
+                continue;
+            }
+
+            if (!GetWindowRect(cursor, out Rect rect) || (rect.Right - rect.Left) <= 0 || (rect.Bottom - rect.Top) <= 0)
+            {
+                cursor = GetWindow(cursor, GwHwndNext);
+                continue;
+            }
+
+            int cloaked = 0;
+            _ = DwmGetWindowAttribute(cursor, DwmwaCloaked, out cloaked, sizeof(int));
+            if (cloaked != 0)
+            {
+                cursor = GetWindow(cursor, GwHwndNext);
+                continue;
+            }
+
+            classBuf.Clear();
+            int len = GetClassName(cursor, classBuf, classBuf.Capacity);
+            string cls = len > 0 ? classBuf.ToString() : "";
+
+            if (IsDesktopHostWindow(cursor, cls))
+            {
+                sawDesktop = true;
+                break;
+            }
+
+            if (!IsSystemOverlayOrHelperClass(cls))
+            {
+                if (seenManagedBeforeDesktop.Count > 0)
+                {
+                    anyNormalAfterManaged = true;
+                }
+                lastNormalApp = cursor;
+            }
+
+            cursor = GetWindow(cursor, GwHwndNext);
+        }
+
+        bool allCorrect = seenManagedBeforeDesktop.Count == managedSet.Count && !anyNormalAfterManaged;
+        IntPtr insertAfter = lastNormalApp != IntPtr.Zero ? lastNormalApp : HwndTop;
+        return (insertAfter, allCorrect);
+    }
+
+    internal static void EnforceNow(bool force = false)
+    {
+        try
+        {
+            IntPtr[] handles = WallpaperPollingControl.GetBottomWindows();
+            if (handles.Length == 0)
+            {
+                return;
+            }
+
+            var validHandles = new List<IntPtr>(handles.Length);
+            bool anyRestored = false;
+            foreach (IntPtr hwnd in handles)
+            {
+                if (hwnd == IntPtr.Zero || !IsWindow(hwnd))
+                {
+                    continue;
+                }
+                if (IsIconic(hwnd))
+                {
+                    ShowWindowAsync(hwnd, SwShowNoActivate);
+                    anyRestored = true;
+                }
+                validHandles.Add(hwnd);
+            }
+
+            if (validHandles.Count == 0)
+            {
+                return;
+            }
+
+            var managedSet = new HashSet<IntPtr>(validHandles);
+            var (insertAfter, allCorrect) = InspectBottomZOrder(managedSet);
+            if (!force && !anyRestored && allCorrect)
+            {
+                return;
+            }
+
+            foreach (IntPtr hwnd in validHandles)
+            {
+                SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, SwpFlags);
+                insertAfter = hwnd;
+            }
+        }
+        catch
+        {
+            // Ignore transient Win32 errors if a window closes concurrently.
+        }
+    }
+
+    private static async Task RunLoop()
+    {
+        IntPtr lastForeground = IntPtr.Zero;
+        long lastPeriodicTicks = 0;
+
+        while (true)
+        {
+            IntPtr[] handles = WallpaperPollingControl.GetBottomWindows();
+            if (handles.Length > 0)
+            {
+                IntPtr fg = GetForegroundWindow();
+                long nowTicks = Environment.TickCount64;
+                if (fg != lastForeground || nowTicks - lastPeriodicTicks >= 1500)
+                {
+                    lastForeground = fg;
+                    lastPeriodicTicks = nowTicks;
+                    EnforceNow(false);
+                }
+                await Task.Delay(350).ConfigureAwait(false);
+            }
+            else
+            {
+                lastForeground = IntPtr.Zero;
+                await Task.Delay(600).ConfigureAwait(false);
+            }
+        }
+    }
 }
 
 internal sealed class WasapiLoopbackCapture : IDisposable
