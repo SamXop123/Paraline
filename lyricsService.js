@@ -199,10 +199,89 @@ function buildLyricsPayload(record) {
   };
 }
 
+function createLyricsService({ userDataPath = null, fetchImpl = null } = {}) {
+  const fetcher = typeof fetchImpl === "function" ? fetchImpl : globalThis.fetch;
+  const cachePath = userDataPath ? path.join(userDataPath, CACHE_FILE_NAME) : null;
+  const memoryCache = new Map();
+  const inFlight = new Map();
+  let cacheLoaded = false;
+
+  function loadDiskCache() {
+    if (cacheLoaded) return;
+    cacheLoaded = true;
+    if (!cachePath) return;
+
+    try {
+      if (!fs.existsSync(cachePath)) return;
+      const raw = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      for (const [key, value] of Object.entries(raw)) {
+        if (value && typeof value === "object" && (value.mode === "synced" || value.mode === "plain" || value.mode === "none")) {
+          memoryCache.set(key, value);
+        }
+      }
+    } catch {
+      // Ignore corrupt cache files and start fresh.
+    }
+  }
+
+  function saveDiskCache() {
+    if (!cachePath) return;
+
+    try {
+      while (memoryCache.size > MAX_CACHE_ENTRIES) {
+        const oldestKey = memoryCache.keys().next().value;
+        memoryCache.delete(oldestKey);
+      }
+      const serializable = {};
+      for (const [key, value] of memoryCache.entries()) {
+        if (value && value.persist !== false) {
+          serializable[key] = value;
+        }
+      }
+      fs.writeFileSync(cachePath, JSON.stringify(serializable), "utf8");
+    } catch {
+      // Cache persistence is best-effort.
+    }
+  }
+
+  async function fetchJson(url) {
+    if (typeof fetcher !== "function") {
+      return { ok: false, status: 0, data: null };
+    }
+
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
+
+    try {
+      const response = await fetcher(url, {
+        headers: { "User-Agent": USER_AGENT },
+        signal: controller ? controller.signal : undefined
+      });
+      if (!response.ok) {
+        return { ok: false, status: response.status, data: null };
+      }
+      const data = await response.json();
+      return { ok: true, status: response.status, data };
+    } catch {
+      return { ok: false, status: 0, data: null };
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  return {
+    loadDiskCache,
+    saveDiskCache,
+    fetchJson
+  };
+}
+
 module.exports = {
   parseLrc,
   parsePlainLyrics,
   cleanTrackTitle,
   cleanArtistName,
-  makeCacheKey
+  makeCacheKey,
+  createLyricsService
 };
