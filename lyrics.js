@@ -143,4 +143,170 @@
     applyTrackBadge();
   }
 
+  function getCurrentSongTimeMs() {
+    const media = state.media || {};
+    const cfg = state.desktopLyrics || {};
+    const offset = Number.isFinite(cfg.timingOffsetMs) ? cfg.timingOffsetMs : 0;
+    const basePos = Number.isFinite(media.positionMs) ? media.positionMs : 0;
+
+    if (media.status !== "playing") {
+      return Math.max(0, basePos + offset);
+    }
+
+    let snapshotLagMs = 0;
+    if (Number.isFinite(media.updatedAtMs) && media.updatedAtMs > 0) {
+      const delta = state.receivedAtMs - media.updatedAtMs;
+      if (delta > 0 && delta < 120000) {
+        snapshotLagMs = delta;
+      }
+    }
+
+    const localElapsedMs = Math.max(0, performance.now() - state.receivedPerfMs);
+    const computed = basePos + snapshotLagMs + localElapsedMs + offset;
+    const durationLimit = Number.isFinite(media.durationMs) && media.durationMs > 0
+      ? media.durationMs + 1500
+      : Number.POSITIVE_INFINITY;
+
+    return Math.max(0, Math.min(durationLimit, computed));
+  }
+
+  function findActiveLineIndexBinary(lines, songTimeMs) {
+    let low = 0;
+    let high = lines.length - 1;
+    let ans = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (lines[mid].timeMs <= songTimeMs) {
+        ans = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return ans;
+  }
+
+  function findActiveLineState(songTimeMs) {
+    const lyrics = state.lyrics;
+    if (!lyrics || (lyrics.mode !== "synced" && lyrics.mode !== "plain")) {
+      return null;
+    }
+
+    if (lyrics.mode === "synced" && Array.isArray(lyrics.lines) && lyrics.lines.length > 0) {
+      const lines = lyrics.lines;
+      const activeIdx = findActiveLineIndexBinary(lines, songTimeMs);
+
+      if (activeIdx === -1) {
+        const untilFirst = lines[0].timeMs - songTimeMs;
+        if (untilFirst > 4000) {
+          return {
+            synced: true,
+            interlude: true,
+            activeIdx: -1,
+            lines,
+            progress: 0
+          };
+        }
+        return {
+          synced: true,
+          interlude: true,
+          activeIdx: -1,
+          lines,
+          nextLine: lines[0].text,
+          progress: 0
+        };
+      }
+
+      const activeLine = lines[activeIdx];
+      const nextLineObj = lines[activeIdx + 1] || null;
+      const startMs = activeLine.timeMs;
+      const fallbackEnd = Number.isFinite(state.media?.durationMs) && state.media.durationMs > startMs
+        ? state.media.durationMs
+        : startMs + 4200;
+      const rawEndMs = nextLineObj ? nextLineObj.timeMs : fallbackEnd;
+      const durationMs = Math.max(900, Math.min(9500, rawEndMs - startMs));
+      const progress = Math.max(0, Math.min(1, (songTimeMs - startMs) / durationMs));
+      const isLongInstrumentalGap = (rawEndMs - startMs) > 10500 && (songTimeMs - startMs) > 6500;
+
+      return {
+        synced: true,
+        interlude: !activeLine.text || isLongInstrumentalGap,
+        activeIdx,
+        lines,
+        progress
+      };
+    }
+
+    const plainStrings = Array.isArray(lyrics.plainLines) ? lyrics.plainLines : [];
+    if (plainStrings.length === 0) {
+      return null;
+    }
+
+    const lines = plainStrings.map((text) => ({ timeMs: null, text }));
+    const durationMs = Number.isFinite(state.media?.durationMs) && state.media.durationMs > 5000
+      ? state.media.durationMs
+      : lines.length * 3600;
+    const clampedRatio = Math.max(0, Math.min(0.999, songTimeMs / durationMs));
+    const idx = Math.floor(clampedRatio * lines.length);
+    const stepSize = durationMs / lines.length;
+    const progress = Math.max(0, Math.min(1, (songTimeMs - idx * stepSize) / stepSize));
+
+    return {
+      synced: false,
+      interlude: false,
+      activeIdx: idx,
+      lines,
+      progress
+    };
+  }
+
+  function computeWordWindows(text) {
+    if (text === wordTimingsCacheKey) {
+      return wordTimingsCache;
+    }
+
+    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      wordTimingsCacheKey = text;
+      wordTimingsCache = [];
+      return wordTimingsCache;
+    }
+
+    const weights = words.map((w) => {
+      const lenWeight = Math.max(2.2, Math.min(12, w.length));
+      const punctPause = /[,;:.!?]$/.test(w) ? 1.8 : 0;
+      return lenWeight + punctPause;
+    });
+    const total = weights.reduce((sum, w) => sum + w, 0) || 1;
+
+    let cursor = 0;
+    wordTimingsCache = words.map((word, idx) => {
+      const span = weights[idx] / total;
+      const entry = {
+        word,
+        start: cursor,
+        end: cursor + span
+      };
+      cursor += span;
+      return entry;
+    });
+    wordTimingsCacheKey = text;
+    return wordTimingsCache;
+  }
+
+  function createWordElements(text, baseClass) {
+    const fragment = document.createDocumentFragment();
+    const windows = computeWordWindows(text);
+    const createdEls = [];
+    windows.forEach((entry) => {
+      const span = document.createElement("span");
+      span.className = `${baseClass} is-future`;
+      span.textContent = entry.word;
+      createdEls.push(span);
+      fragment.appendChild(span);
+    });
+    cachedWordEls = createdEls;
+    return fragment;
+  }
+
 })();
