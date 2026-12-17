@@ -998,6 +998,103 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    if (desktopLyricsEnabledCheckbox) {
+        desktopLyricsEnabledCheckbox.addEventListener('change', (e) => {
+            const enabled = e.target.checked;
+            if (desktopLyricsControls) {
+                desktopLyricsControls.style.display = enabled ? 'block' : 'none';
+            }
+            updateDesktopLyricsSetting({ enabled });
+        });
+    }
+    if (desktopLyricsStyleSelect) {
+        desktopLyricsStyleSelect.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ style: e.target.value });
+        });
+    }
+    if (desktopLyricsPositionSelect) {
+        desktopLyricsPositionSelect.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ position: e.target.value });
+        });
+    }
+    if (desktopLyricsColorModeSelect) {
+        desktopLyricsColorModeSelect.addEventListener('change', (e) => {
+            const colorMode = e.target.value;
+            if (desktopLyricsCustomColorRow) {
+                desktopLyricsCustomColorRow.style.display = colorMode === 'custom' ? 'block' : 'none';
+            }
+            updateDesktopLyricsSetting({ colorMode });
+        });
+    }
+    if (desktopLyricsCustomColorInput) {
+        desktopLyricsCustomColorInput.addEventListener('input', (e) => {
+            const customColor = e.target.value;
+            if (desktopLyricsCustomColorLabel) {
+                desktopLyricsCustomColorLabel.textContent = customColor;
+            }
+            scheduleDesktopLyricsSetting({ customColor });
+        });
+        desktopLyricsCustomColorInput.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ customColor: e.target.value });
+        });
+    }
+    if (desktopLyricsDisplayModeSelect) {
+        desktopLyricsDisplayModeSelect.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ displayMode: e.target.value });
+        });
+    }
+    if (desktopLyricsFontScale) {
+        desktopLyricsFontScale.addEventListener('input', (e) => {
+            const fontScale = parseFloat(e.target.value) || 1.0;
+            const el = document.getElementById('val-desktop-lyrics-font-scale');
+            if (el) el.textContent = `${Math.round(fontScale * 100)}%`;
+            scheduleDesktopLyricsSetting({ fontScale });
+        });
+        desktopLyricsFontScale.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ fontScale: parseFloat(e.target.value) || 1.0 });
+        });
+    }
+    if (desktopLyricsOpacity) {
+        desktopLyricsOpacity.addEventListener('input', (e) => {
+            const opacity = parseFloat(e.target.value) || 0.92;
+            const el = document.getElementById('val-desktop-lyrics-opacity');
+            if (el) el.textContent = `${Math.round(opacity * 100)}%`;
+            scheduleDesktopLyricsSetting({ opacity });
+        });
+        desktopLyricsOpacity.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ opacity: parseFloat(e.target.value) || 0.92 });
+        });
+    }
+    if (desktopLyricsTimingOffset) {
+        desktopLyricsTimingOffset.addEventListener('input', (e) => {
+            const timingOffsetMs = parseInt(e.target.value, 10) || 0;
+            const el = document.getElementById('val-desktop-lyrics-timing-offset');
+            if (el) {
+                el.textContent = timingOffsetMs > 0 ? `+${timingOffsetMs}ms` : `${timingOffsetMs}ms`;
+            }
+            scheduleDesktopLyricsSetting({ timingOffsetMs });
+        });
+        desktopLyricsTimingOffset.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ timingOffsetMs: parseInt(e.target.value, 10) || 0 });
+        });
+    }
+    if (desktopLyricsPauseHideSelect) {
+        desktopLyricsPauseHideSelect.addEventListener('change', (e) => {
+            const val = parseInt(e.target.value, 10);
+            updateDesktopLyricsSetting({ pauseHideSeconds: Number.isFinite(val) ? val : 12 });
+        });
+    }
+    if (desktopLyricsAudioReactiveCheckbox) {
+        desktopLyricsAudioReactiveCheckbox.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ audioReactive: e.target.checked });
+        });
+    }
+    if (desktopLyricsTrackInfoCheckbox) {
+        desktopLyricsTrackInfoCheckbox.addEventListener('change', (e) => {
+            updateDesktopLyricsSetting({ showTrackInfo: e.target.checked });
+        });
+    }
+
     function updateMultiMonitorSetting(patch) {
         if (!window.visualizerSettings) return;
         const currentMulti = cachedSettings.multiMonitor || {};
