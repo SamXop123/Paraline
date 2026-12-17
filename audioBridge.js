@@ -50,12 +50,28 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
   let recoveryTimer = null;
   let retryTimer = null;
   let successStartTime = null;
-  let wallpaperPollingEnabled = false;
-  let lastSentWallpaperPollingEnabled = null;
+  const commandChannels = {
+    "wallpaper-enabled": { desired: false, lastSent: null, alwaysSync: true, touched: true },
+    "media-enabled": { desired: false, lastSent: null, alwaysSync: false, touched: false },
+    "bottom-windows": { desired: [], lastSent: null, alwaysSync: false, touched: false }
+  };
   let lastValidStdoutTime = 0;
 
-  function syncWallpaperPollingState() {
-    if (lastSentWallpaperPollingEnabled === wallpaperPollingEnabled) {
+  function valuesEqual(a, b) {
+    if (a === b) return true;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      return a.length === b.length && a.every((val, idx) => val === b[idx]);
+    }
+    return false;
+  }
+
+  function cloneValue(val) {
+    return Array.isArray(val) ? [...val] : val;
+  }
+
+  function syncCommandChannel(type) {
+    const channel = commandChannels[type];
+    if (!channel || (!channel.alwaysSync && !channel.touched) || valuesEqual(channel.lastSent, channel.desired)) {
       return;
     }
 
@@ -69,32 +85,59 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
       return;
     }
 
-    const sentValue = wallpaperPollingEnabled;
+    const sentValue = cloneValue(channel.desired);
     const payload = JSON.stringify({
-      type: "wallpaper-enabled",
+      type,
       value: sentValue
     }) + "\n";
 
     try {
-      lastSentWallpaperPollingEnabled = sentValue;
+      channel.lastSent = sentValue;
       processStdin.write(payload, (error) => {
         if (
           error &&
           helperProcess &&
           helperProcess.stdin === processStdin &&
-          lastSentWallpaperPollingEnabled === sentValue
+          valuesEqual(channel.lastSent, sentValue)
         ) {
-          lastSentWallpaperPollingEnabled = null;
+          channel.lastSent = null;
         }
       });
     } catch {
-      lastSentWallpaperPollingEnabled = null;
+      channel.lastSent = null;
+    }
+  }
+
+  function syncAllCommandChannels() {
+    for (const type of Object.keys(commandChannels)) {
+      syncCommandChannel(type);
+    }
+  }
+
+  function resetAllCommandChannels() {
+    for (const channel of Object.values(commandChannels)) {
+      channel.lastSent = null;
     }
   }
 
   function setColorMode(mode) {
-    wallpaperPollingEnabled = mode === "wallpaper";
-    syncWallpaperPollingState();
+    commandChannels["wallpaper-enabled"].desired = mode === "wallpaper";
+    syncCommandChannel("wallpaper-enabled");
+  }
+
+  function setMediaEnabled(enabled) {
+    commandChannels["media-enabled"].touched = true;
+    commandChannels["media-enabled"].desired = Boolean(enabled);
+    syncCommandChannel("media-enabled");
+  }
+
+  function setBottomWindows(hwndList) {
+    const normalized = Array.isArray(hwndList)
+      ? hwndList.map((h) => String(h || "").trim()).filter(Boolean)
+      : [];
+    commandChannels["bottom-windows"].touched = true;
+    commandChannels["bottom-windows"].desired = normalized;
+    syncCommandChannel("bottom-windows");
   }
 
   function updateStatus(nextStatus) {
@@ -151,16 +194,16 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
       stdio: ["pipe", "pipe", "pipe"]
     });
 
-    lastSentWallpaperPollingEnabled = null;
+    resetAllCommandChannels();
     if (helperProcess.stdin && typeof helperProcess.stdin.on === "function") {
       const processStdin = helperProcess.stdin;
       processStdin.on("error", () => {
         if (helperProcess && helperProcess.stdin === processStdin) {
-          lastSentWallpaperPollingEnabled = null;
+          resetAllCommandChannels();
         }
       });
     }
-    syncWallpaperPollingState();
+    syncAllCommandChannels();
 
     helperProcess.stdout.on("data", (chunk) => {
       stdoutBuffer += chunk.toString();
@@ -411,7 +454,9 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
     stop,
     restart,
     getStatus,
-    setColorMode
+    setColorMode,
+    setMediaEnabled,
+    setBottomWindows
   };
 }
 
