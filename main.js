@@ -1525,6 +1525,7 @@ function mergeSettingsPatch(currentSettings, patch) {
 }
 
 function updateSettings(nextSettings) {
+  const prevDl = visualizerSettings ? visualizerSettings.desktopLyrics : null;
   visualizerSettings = settingsStore.save(mergeSettingsPatch(visualizerSettings, nextSettings));
 
   if (nextSettings.launchOnStartup !== undefined) {
@@ -1546,6 +1547,31 @@ function updateSettings(nextSettings) {
   }
   if (nextSettings.multiMonitor !== undefined) {
     reconcileOverlayWindows();
+  }
+
+  if (nextSettings.desktopLyrics !== undefined) {
+    const nextDl = visualizerSettings.desktopLyrics;
+    if (
+      !prevDl ||
+      prevDl.enabled !== nextDl?.enabled ||
+      prevDl.displayMode !== nextDl?.displayMode
+    ) {
+      reconcileDesktopLyricsState();
+    } else if (
+      prevDl.position !== nextDl?.position ||
+      prevDl.fontScale !== nextDl?.fontScale ||
+      prevDl.style !== nextDl?.style
+    ) {
+      updateLyricsWindowsBounds();
+    }
+
+    if (prevDl && nextDl && prevDl.pauseHideSeconds !== nextDl.pauseHideSeconds) {
+      clearLyricsPauseTimer();
+      lyricsPausedAutoHidden = false;
+      reconcileLyricsPauseAutoHide();
+      updateLyricsWindowsVisibility();
+      sendLyricsStatusToSettings();
+    }
   }
 
   sendVisualizerSettings();
@@ -1605,6 +1631,15 @@ function cycleTheme() {
   const nextTheme = themes[nextIndex];
   updateSettings({ selectedTheme: nextTheme });
 }
+function toggleDesktopLyrics() {
+  const current = Boolean(visualizerSettings?.desktopLyrics?.enabled);
+  updateSettings({
+    desktopLyrics: {
+      ...(visualizerSettings?.desktopLyrics || {}),
+      enabled: !current
+    }
+  });
+}
 function registerGlobalShortcuts() {
   globalShortcut.unregisterAll();
 
@@ -1624,6 +1659,7 @@ function registerGlobalShortcuts() {
   const pauseAcc = formatAccelerator(shortcuts.togglePause);
   const hideAcc = formatAccelerator(shortcuts.toggleHide);
   const cycleAcc = formatAccelerator(shortcuts.cycleTheme);
+  const lyricsAcc = formatAccelerator(shortcuts.toggleLyrics);
 
   // Main-process side validation for duplicate accelerators
   const registeredAccelerators = new Set();
@@ -1659,6 +1695,10 @@ function registerGlobalShortcuts() {
 
   registerIfUnique(cycleAcc, "cycleTheme", "cycling theme", () => {
     cycleTheme();
+  });
+
+  registerIfUnique(lyricsAcc, "toggleLyrics", "desktop lyrics", () => {
+    toggleDesktopLyrics();
   });
 
   // Push updated failure state to the Settings window so the UI can warn the user
@@ -1800,6 +1840,7 @@ function handleDisplayMetricsChanged(_event, display) {
 
 function handleDisplayAdded(_event, display) {
   reconcileOverlayWindows();
+  reconcileLyricsWindows();
   sendVisualizerSettings();
   refreshOverlayZOrder();
   notifyDisplaysChanged();
@@ -1869,6 +1910,7 @@ function resetAllSettings() {
   isHidden = false;
   applyStartupSettings(visualizerSettings.launchOnStartup);
   registerGlobalShortcuts();
+  reconcileDesktopLyricsState();
   sendVisualizerSettings();
   refreshTrayMenu();
   reconcileWallpaperColorSource();
@@ -3258,6 +3300,12 @@ function refreshTrayMenu() {
       type: "checkbox",
       checked: !!(visualizerSettings.focusMode && visualizerSettings.focusMode.enabled),
       click: () => updateSettings({ focusMode: { ...visualizerSettings.focusMode, enabled: !(visualizerSettings.focusMode && visualizerSettings.focusMode.enabled) } })
+    },
+    {
+      label: "Desktop Lyrics (Beta)",
+      type: "checkbox",
+      checked: !!(visualizerSettings.desktopLyrics && visualizerSettings.desktopLyrics.enabled),
+      click: () => updateSettings({ desktopLyrics: { ...visualizerSettings.desktopLyrics, enabled: !(visualizerSettings.desktopLyrics && visualizerSettings.desktopLyrics.enabled) } })
     },
     { type: "separator" },
     {
