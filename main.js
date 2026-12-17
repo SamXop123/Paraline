@@ -18,6 +18,7 @@ const ThemeAgent = require('./themeAgent');
 const { autoUpdater } = require("electron-updater");
 
 const overlayWindows = new Map();
+const lyricsWindows = new Map();
 const overlayMenuWindowIds = new Set();
 let displayContexts = new Map();
 let lastBridgeMode = null;
@@ -26,6 +27,20 @@ let audioBridge;
 let fakeTimer;
 let isQuitting = false;
 let isReconcilingDisplays = false;
+let isReconcilingLyricsWindows = false;
+let latestMediaState = {
+  active: false,
+  title: "",
+  artist: "",
+  album: "",
+  status: "closed",
+  positionMs: 0,
+  durationMs: 0,
+  updatedAtMs: 0,
+  sourceAppId: ""
+};
+let currentLyricsTrackKey = "";
+let currentLyricsResult = null;
 let tray;
 let isPaused = false;
 let wasPausedBeforeSleep = false;
@@ -688,6 +703,103 @@ function reconcileOverlayWindows() {
   } finally {
     isReconcilingDisplays = false;
   }
+}
+
+const THEME_ACCENT_PRESETS = Object.freeze({
+  ambientWave: { blue: "#00f2fe", purple: "#a855f7", warm: "#fb923c" },
+  reactiveBorder: { rainbow: "#38bdf8", neonBlue: "#00f2fe", neonPurple: "#c084fc", warmGlow: "#fb923c" },
+  flowBorder: { rainbow: "#38bdf8", cool: "#22d3ee", warm: "#f97316" },
+  sideBars: { white: "#f8fafc", yellow: "#fde047", aqua: "#22d3ee", multicolor: "#a78bfa" },
+  pulseLines: { red: "#fb7185", blue: "#38bdf8", white: "#f1f5f9", multicolor: "#a78bfa" },
+  dotParticles: { default: "#38bdf8" },
+  rippleFlow: { red: "#fb7185", blue: "#38bdf8", white: "#e2e8f0" },
+  snowBubbleParticles: { default: "#e0f2fe" },
+  edgeCrystals: { blue: "#38bdf8" },
+  sideBraids: { cyanPink: "#22d3ee", bluePurple: "#818cf8", redBlue: "#f472b6", white: "#f8fafc" },
+  auroraDrift: { cyanViolet: "#22d3ee", emeraldSky: "#34d399", sunsetDream: "#fb7185", frozenBlue: "#93c5fd", monochrome: "#e2e8f0" },
+  crimsonDusk: { default: "#f43f5e" },
+  synthwaveHorizon: { default: "#f472b6" },
+  patronusMist: { silver: "#dbeafe", iceBlue: "#7dd3fc", moonlight: "#a5b4fc", twilight: "#c084fc" },
+  bloodlines: { bloodline: "#ef4444", winterBlood: "#f87171", wildfire: "#34d399", obsidianGold: "#fbbf24" },
+  polaris: { auroraWhite: "#e0f2fe", starlight: "#93c5fd", NordicGold: "#fde68a", nordicGold: "#fde68a", celestialViolet: "#c4b5fd" },
+  frostbite: { glacial: "#7dd3fc", permafrost: "#a5f3fc", auroraIce: "#5eead4", silverRime: "#e2e8f0" },
+  eventHorizon: { gargantua: "#fb923c", singularity: "#f59e0b", voidBlue: "#38bdf8", quasar: "#c084fc" },
+  liquidChrome: { iridescent: "#67e8f9", mercury: "#e2e8f0", obsidianChrome: "#94a3b8", roseTitanium: "#f9a8d4" },
+  bioluminescence: { abyssal: "#2dd4bf", seafoam: "#5eead4", coralViolet: "#c084fc", moonJelly: "#93c5fd" }
+});
+
+function resolveThemeAccentColor(settings = visualizerSettings) {
+  if (!settings) {
+    return "#38bdf8";
+  }
+
+  if (settings.colorMode === "adaptive") {
+    return getSystemAccentColor();
+  }
+
+  if (settings.colorMode === "wallpaper" && Array.isArray(latestWallpaperColors) && latestWallpaperColors.length > 0) {
+    return latestWallpaperColors[0];
+  }
+
+  const themeId = settings.selectedTheme || "ambientWave";
+  const themeCfg = settings[themeId] || {};
+  const styleKey = themeCfg.colorStyle || themeCfg.tone || themeCfg.colorPalette || "default";
+
+  if (styleKey === "custom") {
+    if (Array.isArray(themeCfg.customColors) && typeof themeCfg.customColors[0] === "string") {
+      return themeCfg.customColors[0];
+    }
+    if (Array.isArray(settings.customColors) && typeof settings.customColors[0] === "string") {
+      return settings.customColors[0];
+    }
+  }
+
+  const presetMap = THEME_ACCENT_PRESETS[themeId];
+  if (presetMap) {
+    return presetMap[styleKey] || presetMap.default || Object.values(presetMap)[0] || "#38bdf8";
+  }
+
+  if (Array.isArray(settings.customColors) && typeof settings.customColors[0] === "string") {
+    return settings.customColors[0];
+  }
+
+  return "#38bdf8";
+}
+
+function getNativeHwndString(targetWindow) {
+  if (!targetWindow || targetWindow.isDestroyed() || typeof targetWindow.getNativeWindowHandle !== "function") {
+    return null;
+  }
+
+  try {
+    const buf = targetWindow.getNativeWindowHandle();
+    if (!Buffer.isBuffer(buf) || buf.length < 4) {
+      return null;
+    }
+    if (buf.length >= 8) {
+      return buf.readBigUInt64LE(0).toString(10);
+    }
+    return String(buf.readUInt32LE(0));
+  } catch (_err) {
+    return null;
+  }
+}
+
+function getActiveLyricsWindows() {
+  return Array.from(lyricsWindows.values()).filter((win) => (
+    win && !win.isDestroyed()
+  ));
+}
+
+function getLyricsWindowHwndList() {
+  const handles = [];
+  for (const win of getActiveLyricsWindows()) {
+    const hwnd = getNativeHwndString(win);
+    if (hwnd) {
+      handles.push(hwnd);
+    }
+  }
+  return handles;
 }
 
 // Silent levels are deduplicated: once a silent value has been delivered, more
