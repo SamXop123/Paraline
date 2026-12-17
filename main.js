@@ -11,6 +11,7 @@ const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, screen, shell, dia
 const path = require("path");
 const fs = require("fs");
 const { createAudioBridge } = require("./audioBridge");
+const { createLyricsService } = require("./lyricsService");
 const { createDefaultSettings, createSettingsStore, createThemeDefaults, sanitizeSettings } = require("./settingsStore");
 const { filterDisplays, computeDisplayContexts, formatDisplayLabel } = require("./multiMonitorHelper");
 const { submitContactMessage } = require("./contactService");
@@ -24,6 +25,7 @@ let displayContexts = new Map();
 let lastBridgeMode = null;
 let lastBridgeReason = null;
 let audioBridge;
+let lyricsService = null;
 let fakeTimer;
 let isQuitting = false;
 let isReconcilingDisplays = false;
@@ -1548,7 +1550,6 @@ function updateSettings(nextSettings) {
   if (nextSettings.multiMonitor !== undefined) {
     reconcileOverlayWindows();
   }
-
   if (nextSettings.desktopLyrics !== undefined) {
     const nextDl = visualizerSettings.desktopLyrics;
     if (
@@ -1631,6 +1632,7 @@ function cycleTheme() {
   const nextTheme = themes[nextIndex];
   updateSettings({ selectedTheme: nextTheme });
 }
+
 function toggleDesktopLyrics() {
   const current = Boolean(visualizerSettings?.desktopLyrics?.enabled);
   updateSettings({
@@ -1832,7 +1834,13 @@ function handleDisplayMetricsChanged(_event, display) {
     applyOverlayWindowDisplayState(overlayWindow, display);
   }
 
+  const lyricsWindow = lyricsWindows.get(display.id);
+  if (lyricsWindow && !lyricsWindow.isDestroyed()) {
+    applyLyricsWindowDisplayState(lyricsWindow, display);
+  }
+
   reconcileOverlayWindows();
+  reconcileLyricsWindows();
   sendVisualizerSettings();
   refreshOverlayZOrder();
   notifyDisplaysChanged();
@@ -1855,7 +1863,15 @@ function handleDisplayRemoved(_event, display) {
     isReconcilingDisplays = false;
   }
 
+  isReconcilingLyricsWindows = true;
+  try {
+    destroyLyricsWindowForDisplay(display.id);
+  } finally {
+    isReconcilingLyricsWindows = false;
+  }
+
   reconcileOverlayWindows();
+  reconcileLyricsWindows();
   sendVisualizerSettings();
   refreshOverlayZOrder();
   notifyDisplaysChanged();
@@ -3447,12 +3463,14 @@ app.whenReady().then(() => {
     refreshTrayMenu();
     setTimeout(() => {
       refreshOverlayZOrder();
+      syncBottomWindowsWithBridge();
     }, 500);
   });
 
   powerMonitor.on("unlock-screen", () => {
     setTimeout(() => {
       refreshOverlayZOrder();
+      syncBottomWindowsWithBridge();
     }, 300);
   });
 
@@ -3482,6 +3500,14 @@ app.whenReady().then(() => {
 
   ipcMain.handle("displays:get-info", () => {
     return getDisplaysInfoPayload();
+  });
+
+  ipcMain.handle("lyrics:get-state", () => {
+    return buildLyricsStatePayload();
+  });
+
+  ipcMain.handle("lyrics:get-status", () => {
+    return buildLyricsStatusPayload();
   });
 
   ipcMain.on("visualizer-action", (event, { action, data }) => {
@@ -3767,6 +3793,7 @@ app.whenReady().then(() => {
       }
 
       registerGlobalShortcuts();
+      reconcileDesktopLyricsState();
       sendVisualizerSettings();
       refreshTrayMenu();
       reconcileWallpaperColorSource();
@@ -3822,8 +3849,12 @@ app.whenReady().then(() => {
     sendAudioLevel(value, "helper", bands);
   }, handleAudioBridgeStatusChange, (colors) => {
     updateWallpaperColors(colors);
+  }, (media) => {
+    handleMediaSessionUpdate(media);
   });
   reconcileWallpaperColorSource();
+  lyricsService = createLyricsService({ userDataPath: app.getPath("userData") });
+  reconcileDesktopLyricsState();
 
   // Defer starting the audio bridge to prevent startup resource contention and SmartScreen lags from blocking Electron initialization
   setTimeout(() => {
@@ -3854,6 +3885,7 @@ app.on("before-quit", () => {
   isQuitting = true;
   stopSimulatedAudioFallback();
   destroyAllOverlayWindows();
+  destroyAllLyricsWindows();
   stopFocusModePolling();
 
   if (themeAgent) {
