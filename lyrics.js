@@ -901,4 +901,74 @@
     }
   }
 
+  function applyStatePayload(payload) {
+    if (!payload || typeof payload !== "object") {
+      return;
+    }
+
+    state = {
+      ...state,
+      ...payload,
+      receivedPerfMs: performance.now()
+    };
+    applyThemeStyles();
+    lastRenderedSignature = "";
+    renderFrame();
+    scheduleTick();
+  }
+
+  function applySyncPayload(payload) {
+    if (!payload || typeof payload !== "object") {
+      return;
+    }
+
+    if (payload.media) {
+      state.media = payload.media;
+    }
+    if (typeof payload.receivedAtMs === "number") {
+      state.receivedAtMs = payload.receivedAtMs;
+    }
+    state.receivedPerfMs = performance.now();
+    applyTrackBadge();
+    renderFrame();
+    scheduleTick();
+  }
+
+  if (window.paralineLyrics) {
+    window.paralineLyrics.onStateUpdate((payload) => {
+      applyStatePayload(payload);
+    });
+
+    if (typeof window.paralineLyrics.onSyncUpdate === "function") {
+      window.paralineLyrics.onSyncUpdate((payload) => {
+        applySyncPayload(payload);
+      });
+    }
+
+    window.paralineLyrics.onAudioLevel((payload) => {
+      if (!state.desktopLyrics?.audioReactive || state.media?.status !== "playing") {
+        return;
+      }
+      const val = Number.isFinite(payload?.value) ? Math.max(0, Math.min(1, payload.value)) : 0;
+      const bass = Number.isFinite(payload?.bass) ? Math.max(0, Math.min(1, payload.bass)) : val;
+
+      if (val > smoothAudio) {
+        smoothAudio += (val - smoothAudio) * 0.58;
+      } else {
+        smoothAudio += (val - smoothAudio) * 0.22;
+      }
+
+      if (bass > smoothBass) {
+        smoothBass += (bass - smoothBass) * 0.68;
+      } else {
+        smoothBass += (bass - smoothBass) * 0.2;
+      }
+
+      scheduleTick();
+    });
+
+    window.paralineLyrics.getState().then((initialPayload) => {
+      applyStatePayload(initialPayload);
+    }).catch(() => {});
+  }
 })();
