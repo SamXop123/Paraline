@@ -636,4 +636,183 @@
     return dots;
   }
 
+  function renderLinesView(lineState) {
+    const style = (state.desktopLyrics && state.desktopLyrics.style) || "kineticPop";
+    const lines = lineState.lines;
+    const idx = lineState.activeIdx;
+    const lineAt = (i) => (i >= 0 && i < lines.length ? lines[i].text : "");
+
+    const prev2 = lineAt(idx - 2);
+    const prev1 = lineAt(idx - 1);
+    const activeText = lineState.interlude ? "__INTERLUDE__" : lineAt(idx);
+    const next1 = idx === -1 ? (lineState.nextLine || "") : lineAt(idx + 1);
+    const next2 = idx === -1 ? lineAt(1) : lineAt(idx + 2);
+
+    const fontScale = Number(state.desktopLyrics?.fontScale) || 1.0;
+    const scaleSig = style === "posterPunch" ? `|${fontScale.toFixed(2)}` : "";
+    const sig = `${style}|${idx}|${lineState.interlude ? "1" : "0"}|${activeText}|${next1}${scaleSig}`;
+    if (sig !== lastRenderedSignature) {
+      lastRenderedSignature = sig;
+      lastWordSignature = "";
+      cachedWordEls = [];
+      viewportEl.innerHTML = "";
+
+      if (style === "posterPunch") {
+        const poster = document.createElement("div");
+        poster.className = "poster-stage";
+
+        if (activeText === "__INTERLUDE__") {
+          poster.appendChild(createInterludeDots());
+        } else {
+          const windows = computeWordWindows(activeText);
+          const words = windows.map((w) => w.word);
+          const rows = buildPosterRows(activeText);
+          const rowSizes = computePosterRowSizes(rows, words, fontScale);
+          const wordElsByIndex = new Array(words.length);
+
+          rows.forEach((row, rowIdx) => {
+            const rowEl = document.createElement("div");
+            rowEl.className = `poster-row tier-${row.tier}` + (row.tier === "hero" ? " is-hero-row" : "");
+            rowEl.style.fontSize = `${rowSizes[rowIdx].toFixed(1)}px`;
+
+            row.wordIndices.forEach((wIdx) => {
+              const span = document.createElement("span");
+              span.className = "poster-word" + (wIdx === 0 || !lineState.synced ? " is-revealed" : "");
+              span.textContent = words[wIdx];
+              wordElsByIndex[wIdx] = span;
+              rowEl.appendChild(span);
+            });
+
+            poster.appendChild(rowEl);
+          });
+
+          cachedWordEls = wordElsByIndex.filter(Boolean);
+        }
+
+        viewportEl.appendChild(poster);
+      } else if (style === "depth3d") {
+        const wrap = document.createElement("div");
+        wrap.className = "depth3d-stage";
+
+        const makeSlot = (text, cls) => {
+          const el = document.createElement("div");
+          el.className = `depth-slot ${cls}` + (text ? "" : " slot-empty");
+          if (text === "__INTERLUDE__") {
+            el.appendChild(createInterludeDots());
+          } else {
+            el.textContent = text;
+          }
+          return el;
+        };
+
+        wrap.appendChild(makeSlot(prev2, "slot-prev2"));
+        wrap.appendChild(makeSlot(prev1, "slot-prev1"));
+        wrap.appendChild(makeSlot(activeText, "slot-active"));
+        wrap.appendChild(makeSlot(next1, "slot-next1"));
+        wrap.appendChild(makeSlot(next2, "slot-next2"));
+        viewportEl.appendChild(wrap);
+      } else if (style === "frostedEditorial") {
+        const card = document.createElement("div");
+        card.className = "editorial-card";
+
+        if (prev1) {
+          const prevEl = document.createElement("div");
+          prevEl.className = "editorial-prev";
+          prevEl.textContent = prev1;
+          card.appendChild(prevEl);
+        }
+
+        const activeEl = document.createElement("div");
+        activeEl.className = "editorial-active";
+        if (activeText === "__INTERLUDE__") {
+          activeEl.appendChild(createInterludeDots());
+        } else {
+          activeEl.appendChild(createWordElements(activeText, "editorial-word"));
+        }
+        card.appendChild(activeEl);
+
+        if (next1) {
+          const nextEl = document.createElement("div");
+          nextEl.className = "editorial-next";
+          nextEl.textContent = next1;
+          card.appendChild(nextEl);
+        }
+
+        const track = document.createElement("div");
+        track.className = "editorial-progress-track";
+        const fill = document.createElement("div");
+        fill.className = "editorial-progress-fill";
+        track.appendChild(fill);
+        card.appendChild(track);
+
+        viewportEl.appendChild(card);
+      } else if (style === "beatGlow") {
+        const wrap = document.createElement("div");
+        wrap.className = "beatglow-wrap";
+
+        const hero = document.createElement("div");
+        hero.className = "beatglow-hero";
+        if (activeText === "__INTERLUDE__") {
+          hero.appendChild(createInterludeDots());
+        } else {
+          hero.textContent = activeText;
+        }
+        wrap.appendChild(hero);
+
+        if (next1) {
+          const next = document.createElement("div");
+          next.className = "beatglow-next";
+          next.textContent = next1;
+          wrap.appendChild(next);
+        }
+
+        viewportEl.appendChild(wrap);
+      } else {
+        const stack = document.createElement("div");
+        stack.className = "kinetic-stack";
+
+        if (prev1) {
+          const prevEl = document.createElement("div");
+          prevEl.className = "kinetic-context-line";
+          prevEl.textContent = prev1;
+          stack.appendChild(prevEl);
+        }
+
+        const hero = document.createElement("div");
+        hero.className = "kinetic-hero";
+        if (activeText === "__INTERLUDE__") {
+          hero.appendChild(createInterludeDots());
+        } else {
+          hero.appendChild(createWordElements(activeText, "kinetic-word"));
+        }
+        stack.appendChild(hero);
+
+        if (next1) {
+          const nextEl = document.createElement("div");
+          nextEl.className = "kinetic-context-line";
+          nextEl.textContent = next1;
+          stack.appendChild(nextEl);
+        }
+
+        viewportEl.appendChild(stack);
+      }
+    }
+
+    if (style === "frostedEditorial") {
+      const nextProgressStr = lineState.progress.toFixed(3);
+      if (nextProgressStr !== lastProgressStr) {
+        lastProgressStr = nextProgressStr;
+        stageEl.style.setProperty("--line-progress", nextProgressStr);
+      }
+    }
+
+    if (!lineState.interlude) {
+      if (style === "posterPunch") {
+        updatePosterReveal(lineState.progress, lineState.synced);
+      } else if (style === "kineticPop" || style === "frostedEditorial") {
+        updateWordHighlightClasses(lineState.progress);
+      }
+    }
+  }
+
 })();
