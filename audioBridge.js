@@ -22,7 +22,37 @@ function parseLevelBands(message) {
   return bands;
 }
 
-function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = () => {}) {
+const MAX_MEDIA_STR_LEN = 256;
+
+function parseMediaMessage(message) {
+  if (!message || message.type !== "media") {
+    return null;
+  }
+
+  const active = Boolean(message.active);
+  const title = typeof message.title === "string" ? message.title.trim().slice(0, MAX_MEDIA_STR_LEN) : "";
+  const artist = typeof message.artist === "string" ? message.artist.trim().slice(0, MAX_MEDIA_STR_LEN) : "";
+  const album = typeof message.album === "string" ? message.album.trim().slice(0, MAX_MEDIA_STR_LEN) : "";
+  const sourceApp = typeof message.sourceApp === "string" ? message.sourceApp.trim().slice(0, MAX_MEDIA_STR_LEN) : "";
+  const status = message.status === "playing" || message.status === "paused" ? message.status : "stopped";
+  const positionMs = Number.isFinite(message.positionMs) ? Math.max(0, Math.round(message.positionMs)) : 0;
+  const durationMs = Number.isFinite(message.durationMs) ? Math.max(0, Math.round(message.durationMs)) : 0;
+  const updatedAtMs = Number.isFinite(message.updatedAtMs) ? Math.round(message.updatedAtMs) : Date.now();
+
+  return {
+    active: active && title.length > 0 && status !== "stopped",
+    title,
+    artist,
+    album,
+    sourceApp,
+    status,
+    positionMs,
+    durationMs,
+    updatedAtMs
+  };
+}
+
+function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = () => {}, sendMedia = () => {}) {
   let helperProcess = null;
 
   let helperStatus = {
@@ -273,6 +303,11 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
             sendLevel(message.value, parseLevelBands(message));
           } else if (message.type === "colors" && Array.isArray(message.value)) {
             sendColors(message.value);
+          } else if (message.type === "media") {
+            const media = parseMediaMessage(message);
+            if (media) {
+              sendMedia(media);
+            }
           }
         } catch {
           console.warn("Invalid helper message received");
@@ -463,6 +498,7 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
 module.exports = {
   createAudioBridge,
   parseLevelBands,
+  parseMediaMessage,
   /**
    * Exported for unit testing only.
    * Creates a self-contained stdout-chunk handler that can be driven without
