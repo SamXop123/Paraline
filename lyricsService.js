@@ -270,10 +270,116 @@ function createLyricsService({ userDataPath = null, fetchImpl = null } = {}) {
     }
   }
 
+  async function queryLrcLib({ title, artist, album, durationMs }) {
+    const durationSec = Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs / 1000) : null;
+
+    const tryGet = async (t, a) => {
+      const params = new URLSearchParams();
+      params.set("track_name", t);
+      if (a) params.set("artist_name", a);
+      if (album && t === title) params.set("album_name", album);
+      if (durationSec) params.set("duration", String(durationSec));
+      const res = await fetchJson(`${LRCLIB_BASE_URL}/get?${params.toString()}`);
+      if (res.ok && res.data) {
+        const payload = buildLyricsPayload(res.data);
+        if (payload.mode !== "none" || payload.instrumental) {
+          return { hit: true, payload };
+        }
+      }
+      return { hit: res.status === 404, payload: null };
+    };
+
+    const trySearch = async (t, a) => {
+      const params = new URLSearchParams();
+      params.set("track_name", t);
+      if (a) params.set("artist_name", a);
+      const res = await fetchJson(`${LRCLIB_BASE_URL}/search?${params.toString()}`);
+      if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+        const best = pickBestSearchMatch(res.data, durationSec);
+        const payload = buildLyricsPayload(best);
+        if (payload.mode !== "none" || payload.instrumental) {
+          return { ok: true, payload };
+        }
+        return { ok: true, payload: null };
+      }
+      return { ok: res.ok, payload: null };
+    };
+
+    const cleanTitle = cleanTrackTitle(title);
+    const cleanArtist = cleanArtistName(artist);
+
+    const exactGet = await tryGet(title, artist);
+    if (exactGet.payload) return { ok: true, payload: exactGet.payload };
+
+    if (cleanTitle !== title || cleanArtist !== artist) {
+      const cleanGet = await tryGet(cleanTitle, cleanArtist);
+      if (cleanGet.payload) return { ok: true, payload: cleanGet.payload };
+    }
+
+    const searchExact = await trySearch(cleanTitle, cleanArtist);
+    if (searchExact.payload) return { ok: true, payload: searchExact.payload };
+
+    if (cleanTitle) {
+      const searchTitleOnly = await trySearch(cleanTitle, "");
+      if (searchTitleOnly.payload) return { ok: true, payload: searchTitleOnly.payload };
+      return { ok: searchExact.ok || searchTitleOnly.ok, payload: buildLyricsPayload(null) };
+    }
+
+    return { ok: exactGet.hit, payload: buildLyricsPayload(null) };
+  }
+
+  async function getLyricsForTrack(track) {
+    const title = normalizeWhitespace(track?.title);
+    const artist = normalizeWhitespace(track?.artist);
+    const album = normalizeWhitespace(track?.album);
+    const durationMs = Number(track?.durationMs) || 0;
+
+    if (!title) {
+      return buildLyricsPayload(null);
+    }
+
+    loadDiskCache();
+    const key = makeCacheKey(title, artist);
+
+    if (memoryCache.has(key)) {
+      const cached = memoryCache.get(key);
+      // Refresh LRU ordering.
+      memoryCache.delete(key);
+      memoryCache.set(key, cached);
+      return cached;
+    }
+
+    if (inFlight.has(key)) {
+      return inFlight.get(key);
+    }
+
+    const promise = (async () => {
+      const result = await queryLrcLib({ title, artist, album, durationMs });
+      const entry = {
+        ...result.payload,
+        title,
+        artist,
+        fetchedAt: Date.now()
+      };
+
+      // Cache found lyrics and confirmed misses; avoid persisting transient offline errors.
+      if (result.payload.mode !== "none" || result.payload.instrumental || result.ok) {
+        entry.persist = result.payload.mode !== "none" || result.payload.instrumental;
+        memoryCache.set(key, entry);
+        saveDiskCache();
+      }
+
+      return entry;
+    })().finally(() => {
+      inFlight.delete(key);
+    });
+
+    inFlight.set(key, promise);
+    return promise;
+  }
+
   return {
-    loadDiskCache,
-    saveDiskCache,
-    fetchJson
+    getLyricsForTrack
   };
 }
 
