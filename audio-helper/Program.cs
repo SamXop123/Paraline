@@ -665,14 +665,27 @@ internal static class MediaSessionTracker
         }
         selected ??= _manager.GetCurrentSession();
 
+        long nowUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long monoMs = Environment.TickCount64;
+
         if (selected == null)
         {
             DetachTrackedSession();
+            if (_wasActive)
+            {
+                _wasActive = false;
+                _lastSignature = "";
+                _lastStatus = "";
+                EmitInactive(nowUnixMs);
+            }
             return;
         }
 
         AttachSession(selected);
-        long monoMs = Environment.TickCount64;
+
+        var playbackInfo = selected.GetPlaybackInfo();
+        string status = playbackInfo != null ? MapStatus(playbackInfo.PlaybackStatus) : "stopped";
+
         if (Interlocked.Exchange(ref _propsDirty, 0) == 1 || (monoMs - _lastPropsFetchAtMs >= 15000))
         {
             var props = await selected.TryGetMediaPropertiesAsync().AsTask().ConfigureAwait(false);
@@ -681,6 +694,95 @@ internal static class MediaSessionTracker
             _cachedAlbum = (props?.AlbumTitle ?? "").Trim();
             _lastPropsFetchAtMs = monoMs;
         }
+
+        string title = _cachedTitle;
+        string artist = _cachedArtist;
+        string album = _cachedAlbum;
+
+        if (string.IsNullOrEmpty(title) || status == "stopped")
+        {
+            if (_wasActive)
+            {
+                _wasActive = false;
+                _lastSignature = "";
+                _lastStatus = "";
+                EmitInactive(nowUnixMs);
+            }
+            return;
+        }
+
+        var timeline = selected.GetTimelineProperties();
+        double rawPosMs = timeline != null ? Math.Max(0, timeline.Position.TotalMilliseconds) : 0;
+        double startMs = timeline != null ? timeline.StartTime.TotalMilliseconds : 0;
+        double endMs = timeline != null ? timeline.EndTime.TotalMilliseconds : 0;
+        double durationMs = endMs > startMs ? Math.Max(0, endMs - startMs) : Math.Max(0, endMs);
+
+        long effectivePosMs = (long)Math.Round(rawPosMs);
+        if (timeline != null && status == "playing" && timeline.LastUpdatedTime.Year >= 2020)
+        {
+            double sinceUpdateMs = (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalMilliseconds;
+            if (sinceUpdateMs >= 0 && sinceUpdateMs < 7_200_000)
+            {
+                effectivePosMs = (long)Math.Round(rawPosMs + sinceUpdateMs);
+            }
+        }
+        if (durationMs > 0 && effectivePosMs > (long)durationMs)
+        {
+            effectivePosMs = (long)durationMs;
+        }
+
+        string signature = $"{selected.SourceAppUserModelId}|{title}|{artist}|{album}|{(long)Math.Round(durationMs)}";
+        bool trackChanged = signature != _lastSignature;
+        bool statusChanged = status != _lastStatus;
+
+        long projectedPosMs = _lastStatus == "playing"
+            ? _lastAnchorPosMs + Math.Max(0, monoMs - _lastAnchorAtMs)
+            : _lastAnchorPosMs;
+        bool seeked = !trackChanged && Math.Abs(effectivePosMs - projectedPosMs) > 650;
+        bool heartbeatDue = status == "playing" && (monoMs - _lastEmitAtMs >= 10000);
+
+        if (!_wasActive || trackChanged || statusChanged || seeked || heartbeatDue)
+        {
+            _wasActive = true;
+            _lastSignature = signature;
+            _lastStatus = status;
+            _lastAnchorPosMs = effectivePosMs;
+            _lastAnchorAtMs = monoMs;
+            _lastEmitAtMs = monoMs;
+
+            var payload = JsonSerializer.Serialize(new
+            {
+                type = "media",
+                active = true,
+                title,
+                artist,
+                album,
+                sourceApp = selected.SourceAppUserModelId ?? "",
+                status,
+                positionMs = effectivePosMs,
+                durationMs = (long)Math.Round(durationMs),
+                updatedAtMs = nowUnixMs
+            });
+            Program.WriteStdoutLine(payload);
+        }
+    }
+
+    private static void EmitInactive(long nowUnixMs)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "media",
+            active = false,
+            title = "",
+            artist = "",
+            album = "",
+            sourceApp = "",
+            status = "stopped",
+            positionMs = 0,
+            durationMs = 0,
+            updatedAtMs = nowUnixMs
+        });
+        Program.WriteStdoutLine(payload);
     }
 }
 
