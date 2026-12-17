@@ -11,6 +11,15 @@ internal static class Program
 {
     // Target cadence for "level" messages (matches 60 FPS themes).
     private const double FrameIntervalMs = 1000.0 / 60.0;
+    private static readonly object ConsoleLock = new();
+
+    internal static void WriteStdoutLine(string line)
+    {
+        lock (ConsoleLock)
+        {
+            Console.WriteLine(line);
+        }
+    }
 
     // Without this, Windows sleeps in ~15.6 ms ticks, so Thread.Sleep(16) would
     // really wait ~31 ms. On Windows 10 2004+ this only affects this process.
@@ -70,7 +79,7 @@ internal static class Program
                     highs = Math.Round(level.Highs, 5)
                 });
 
-                Console.WriteLine(payload);
+                WriteStdoutLine(payload);
 
                 bool wallpaperPollingEnabled = WallpaperPollingControl.Enabled;
                 if (!wallpaperPollingEnabled)
@@ -89,7 +98,7 @@ internal static class Program
                             type = "colors",
                             value = colors
                         });
-                        Console.WriteLine(colorsPayload);
+                        WriteStdoutLine(colorsPayload);
                     }
                 }
                 wasWallpaperPollingEnabled = wallpaperPollingEnabled;
