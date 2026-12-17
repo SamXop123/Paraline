@@ -710,6 +710,22 @@
                             <span class="slider-round"></span>
                         </label>
                     </div>
+
+                    <div id="lyrics-status-card" style="margin-top: 16px; padding: 13px 15px; border-radius: var(--radius-sm); background: rgba(0, 0, 0, 0.28); border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; gap: 14px;">
+                        <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+                            <span id="lyrics-status-dot" class="status-indicator-dot" style="flex-shrink: 0; background: #64748b; box-shadow: none;"></span>
+                            <div style="min-width: 0;">
+                                <div id="lyrics-status-track" style="font-weight: 600; font-size: 14px; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Desktop Lyrics Disabled</div>
+                                <div id="lyrics-status-sub" style="font-size: 12px; color: #94a3b8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Enable Desktop Lyrics or press Ctrl+Alt+L to show live synced lyrics.</div>
+                            </div>
+                        </div>
+                        <span id="lyrics-sync-pill" style="flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.22); text-transform: uppercase; letter-spacing: 0.04em;">Off</span>
+                    </div>
+
+                    <div style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; color: #94a3b8;">
+                        <span>Global Shortcut: <code id="lyrics-shortcut-badge" style="color: #e2e8f0; background: rgba(255, 255, 255, 0.07); padding: 2px 7px; border-radius: 5px;">Ctrl+Alt+L</code></span>
+                        <button type="button" id="btn-lyrics-goto-hotkey" class="btn-secondary" style="padding: 4px 10px; font-size: 12px; height: 28px;">Customize Hotkey</button>
+                    </div>
                 </div>
 
                 <div id="desktop-lyrics-controls" style="display: none;">
@@ -793,6 +809,17 @@
                                 <span class="slider-value" id="val-desktop-lyrics-timing-offset">0ms</span>
                             </div>
                             <input type="range" id="desktop-lyrics-timing-offset" min="-3000" max="3000" step="100" value="0">
+                        </div>
+
+                        <div class="input-group" style="margin-top: 16px;">
+                            <label for="desktop-lyrics-pause-hide-select">Auto-Hide When Paused</label>
+                            <select class="styled-select" id="desktop-lyrics-pause-hide-select">
+                                <option value="0">Never (Keep Showing Paused Line)</option>
+                                <option value="5">After 5 Seconds</option>
+                                <option value="12">After 12 Seconds (Default)</option>
+                                <option value="30">After 30 Seconds</option>
+                                <option value="60">After 60 Seconds</option>
+                            </select>
                         </div>
 
                         <div class="switch-control" style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center;">
@@ -900,6 +927,14 @@
                                 <input type="text" id="hotkey-cycle-theme" class="styled-select" style="width: 140px; text-align: center; font-family: monospace; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.2);" readonly placeholder="Press keys..." />
                                 <button id="btn-edit-cycle-theme" class="btn-secondary" style="padding: 6px 12px; font-size: 12px; min-width: 60px; justify-content: center; height: 32px;">Edit</button>
                                 <button id="btn-clear-cycle-theme" class="btn-secondary" style="padding: 6px 12px; font-size: 12px; min-width: 60px; justify-content: center; height: 32px;">Clear</button>
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <label for="hotkey-toggle-lyrics" style="margin-bottom: 0; font-size: 14px; color: #e2e8f0; font-weight: 500;">Toggle Desktop Lyrics:</label>
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="text" id="hotkey-toggle-lyrics" class="styled-select" style="width: 140px; text-align: center; font-family: monospace; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.2);" readonly placeholder="Press keys..." />
+                                <button id="btn-edit-toggle-lyrics" class="btn-secondary" style="padding: 6px 12px; font-size: 12px; min-width: 60px; justify-content: center; height: 32px;">Edit</button>
+                                <button id="btn-clear-toggle-lyrics" class="btn-secondary" style="padding: 6px 12px; font-size: 12px; min-width: 60px; justify-content: center; height: 32px;">Clear</button>
                             </div>
                         </div>
                     </div>
