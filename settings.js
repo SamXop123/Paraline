@@ -911,6 +911,93 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    let pendingDesktopLyricsPatch = {};
+    let desktopLyricsDebounceTimer = null;
+
+    function updateDesktopLyricsSetting(patch) {
+        if (!window.visualizerSettings) return;
+        const currentDl = cachedSettings.desktopLyrics || {};
+        const nextDl = { ...currentDl, ...pendingDesktopLyricsPatch, ...patch };
+        pendingDesktopLyricsPatch = {};
+        if (desktopLyricsDebounceTimer) {
+            clearTimeout(desktopLyricsDebounceTimer);
+            desktopLyricsDebounceTimer = null;
+        }
+        cachedSettings.desktopLyrics = nextDl;
+        window.visualizerSettings.update({
+            desktopLyrics: nextDl
+        });
+    }
+
+    function scheduleDesktopLyricsSetting(patch) {
+        pendingDesktopLyricsPatch = { ...pendingDesktopLyricsPatch, ...patch };
+        if (desktopLyricsDebounceTimer) {
+            clearTimeout(desktopLyricsDebounceTimer);
+        }
+        desktopLyricsDebounceTimer = setTimeout(() => {
+            desktopLyricsDebounceTimer = null;
+            updateDesktopLyricsSetting({});
+        }, 65);
+    }
+
+    function applyDesktopLyricsUI(dl = {}) {
+        const enabled = !!dl.enabled;
+        if (desktopLyricsEnabledCheckbox) {
+            desktopLyricsEnabledCheckbox.checked = enabled;
+        }
+        if (desktopLyricsControls) {
+            desktopLyricsControls.style.display = enabled ? 'block' : 'none';
+        }
+        if (desktopLyricsStyleSelect && dl.style) {
+            desktopLyricsStyleSelect.value = dl.style;
+        }
+        if (desktopLyricsPositionSelect && dl.position) {
+            desktopLyricsPositionSelect.value = dl.position;
+        }
+        if (desktopLyricsColorModeSelect && dl.colorMode) {
+            desktopLyricsColorModeSelect.value = dl.colorMode;
+        }
+        if (desktopLyricsCustomColorRow) {
+            desktopLyricsCustomColorRow.style.display = dl.colorMode === 'custom' ? 'block' : 'none';
+        }
+        if (desktopLyricsCustomColorInput && dl.customColor) {
+            desktopLyricsCustomColorInput.value = dl.customColor;
+            if (desktopLyricsCustomColorLabel) {
+                desktopLyricsCustomColorLabel.textContent = dl.customColor;
+            }
+        }
+        if (desktopLyricsDisplayModeSelect && dl.displayMode) {
+            desktopLyricsDisplayModeSelect.value = dl.displayMode;
+        }
+        if (desktopLyricsFontScale && dl.fontScale !== undefined) {
+            desktopLyricsFontScale.value = dl.fontScale;
+            const el = document.getElementById('val-desktop-lyrics-font-scale');
+            if (el) el.textContent = `${Math.round(dl.fontScale * 100)}%`;
+        }
+        if (desktopLyricsOpacity && dl.opacity !== undefined) {
+            desktopLyricsOpacity.value = dl.opacity;
+            const el = document.getElementById('val-desktop-lyrics-opacity');
+            if (el) el.textContent = `${Math.round(dl.opacity * 100)}%`;
+        }
+        if (desktopLyricsTimingOffset && dl.timingOffsetMs !== undefined) {
+            desktopLyricsTimingOffset.value = dl.timingOffsetMs;
+            const el = document.getElementById('val-desktop-lyrics-timing-offset');
+            if (el) {
+                const ms = Math.round(dl.timingOffsetMs);
+                el.textContent = ms > 0 ? `+${ms}ms` : `${ms}ms`;
+            }
+        }
+        if (desktopLyricsPauseHideSelect && dl.pauseHideSeconds !== undefined) {
+            desktopLyricsPauseHideSelect.value = String(dl.pauseHideSeconds);
+        }
+        if (desktopLyricsAudioReactiveCheckbox && dl.audioReactive !== undefined) {
+            desktopLyricsAudioReactiveCheckbox.checked = !!dl.audioReactive;
+        }
+        if (desktopLyricsTrackInfoCheckbox && dl.showTrackInfo !== undefined) {
+            desktopLyricsTrackInfoCheckbox.checked = !!dl.showTrackInfo;
+        }
+    }
+
     function updateMultiMonitorSetting(patch) {
         if (!window.visualizerSettings) return;
         const currentMulti = cachedSettings.multiMonitor || {};
