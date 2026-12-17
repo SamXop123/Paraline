@@ -129,6 +129,76 @@ function parsePlainLyrics(plainText) {
     .filter(Boolean);
 }
 
+function pickBestSearchMatch(results, targetDurationSec) {
+  if (!Array.isArray(results) || results.length === 0) {
+    return null;
+  }
+
+  const withSynced = results.filter((item) => typeof item?.syncedLyrics === "string" && item.syncedLyrics.trim());
+  const pool = withSynced.length > 0
+    ? withSynced
+    : results.filter((item) => typeof item?.plainLyrics === "string" && item.plainLyrics.trim());
+
+  if (pool.length === 0) {
+    return results[0] || null;
+  }
+
+  if (!Number.isFinite(targetDurationSec) || targetDurationSec <= 0) {
+    return pool[0];
+  }
+
+  let best = pool[0];
+  let bestDiff = Infinity;
+  for (const item of pool) {
+    const dur = Number(item.duration);
+    const diff = Number.isFinite(dur) && dur > 0 ? Math.abs(dur - targetDurationSec) : 30;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = item;
+    }
+  }
+
+  return best;
+}
+
+function buildLyricsPayload(record) {
+  if (!record) {
+    return {
+      mode: "none",
+      instrumental: false,
+      lines: [],
+      plainLines: []
+    };
+  }
+
+  const syncedLines = parseLrc(record.syncedLyrics);
+  if (syncedLines.length > 0) {
+    return {
+      mode: "synced",
+      instrumental: false,
+      lines: syncedLines,
+      plainLines: []
+    };
+  }
+
+  const plainLines = parsePlainLyrics(record.plainLyrics);
+  if (plainLines.length > 0) {
+    return {
+      mode: "plain",
+      instrumental: false,
+      lines: [],
+      plainLines
+    };
+  }
+
+  return {
+    mode: "none",
+    instrumental: Boolean(record.instrumental),
+    lines: [],
+    plainLines: []
+  };
+}
+
 module.exports = {
   parseLrc,
   parsePlainLyrics,
