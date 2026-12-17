@@ -2980,6 +2980,18 @@ function getContextMenuStructure() {
     },
     {
       type: 'item',
+      label: 'Desktop Lyrics (Beta)',
+      checked: !!(visualizerState.desktopLyrics && visualizerState.desktopLyrics.enabled),
+      action: () => {
+        window.visualizerSettings.update({
+          desktopLyrics: {
+            enabled: !(visualizerState.desktopLyrics && visualizerState.desktopLyrics.enabled)
+          }
+        });
+      }
+    },
+    {
+      type: 'item',
       label: 'Visualizer Mode',
       icon: ICONS.visualizerMode,
       submenu: Object.keys(THEME_INFOS).map(themeId => ({
