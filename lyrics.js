@@ -544,4 +544,96 @@
     return sizes;
   }
 
+  function updatePosterReveal(progress, isSynced) {
+    if (!cachedWordEls || cachedWordEls.length === 0) {
+      return;
+    }
+
+    const effectiveProgress = isSynced ? Math.min(1, progress + 0.035) : 1;
+    let currentIdx = -1;
+
+    for (let i = 0; i < wordTimingsCache.length; i++) {
+      if (progress >= wordTimingsCache[i].start && progress < wordTimingsCache[i].end) {
+        currentIdx = i;
+        break;
+      }
+    }
+    if (progress >= 0.999 && wordTimingsCache.length > 0) {
+      currentIdx = wordTimingsCache.length - 1;
+    }
+
+    const posterSig = `${wordTimingsCacheKey}|${isSynced ? Math.floor(effectiveProgress * 100) : "plain"}|${currentIdx}`;
+    if (posterSig === lastWordSignature) {
+      return;
+    }
+    lastWordSignature = posterSig;
+
+    for (let i = 0; i < cachedWordEls.length; i++) {
+      const el = cachedWordEls[i];
+      const shouldReveal = !isSynced || i === 0 || effectiveProgress >= (wordTimingsCache[i]?.start ?? 0);
+      if (shouldReveal) {
+        if (!el.classList.contains("is-revealed")) {
+          el.classList.add("is-revealed");
+        }
+      } else if (el.classList.contains("is-revealed")) {
+        el.classList.remove("is-revealed");
+      }
+
+      const isCurrent = i === currentIdx;
+      if (isCurrent) {
+        if (!el.classList.contains("is-current")) {
+          el.classList.add("is-current");
+        }
+      } else if (el.classList.contains("is-current")) {
+        el.classList.remove("is-current");
+      }
+    }
+  }
+
+  function updateWordHighlightClasses(progress) {
+    if (!cachedWordEls || cachedWordEls.length === 0) {
+      return;
+    }
+
+    let currentIdx = -1;
+    for (let i = 0; i < wordTimingsCache.length; i++) {
+      if (progress >= wordTimingsCache[i].start && progress < wordTimingsCache[i].end) {
+        currentIdx = i;
+        break;
+      }
+    }
+    if (progress >= 0.999 && wordTimingsCache.length > 0) {
+      currentIdx = wordTimingsCache.length - 1;
+    }
+
+    const wordSig = `${wordTimingsCacheKey}|${currentIdx}`;
+    if (wordSig === lastWordSignature) {
+      return;
+    }
+    lastWordSignature = wordSig;
+
+    for (let i = 0; i < cachedWordEls.length; i++) {
+      const el = cachedWordEls[i];
+      el.classList.remove("is-past", "is-current", "is-future");
+      if (currentIdx === -1) {
+        el.classList.add("is-future");
+      } else if (i < currentIdx) {
+        el.classList.add("is-past");
+      } else if (i === currentIdx) {
+        el.classList.add("is-current");
+      } else {
+        el.classList.add("is-future");
+      }
+    }
+  }
+
+  function createInterludeDots() {
+    const dots = document.createElement("div");
+    dots.className = "interlude-dots";
+    dots.appendChild(document.createElement("span"));
+    dots.appendChild(document.createElement("span"));
+    dots.appendChild(document.createElement("span"));
+    return dots;
+  }
+
 })();
