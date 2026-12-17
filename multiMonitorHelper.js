@@ -315,10 +315,13 @@ function computePanoramicVerticalEdges(activeDisplays = [], contexts) {
   const perimeter = firstWidth + lastWidth + 2 * sumHeight;
 
   let currentRight = firstWidth;
+  let currentYOffset = 0;
   for (let i = 0; i < displaysWithBounds.length; i++) {
     const d = displaysWithBounds[i];
     const isFirst = i === 0;
     const isLast = i === displaysWithBounds.length - 1;
+    const yOffset = currentYOffset;
+    currentYOffset += d.bounds.height;
 
     const topStart = 0;
     const rightStart = currentRight;
@@ -337,7 +340,8 @@ function computePanoramicVerticalEdges(activeDisplays = [], contexts) {
         enabled: true,
         orientation: "vertical",
         xOffset: 0,
-        yOffset: isFirst ? 0 : d.bounds.height,
+        yOffset,
+        spanHeight: sumHeight,
         perimeter,
         edges: {
           top: isFirst ? { startDistance: topStart } : null,
