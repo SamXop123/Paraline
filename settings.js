@@ -1468,7 +1468,8 @@ refreshThemeProfiles();
     const hotkeyNames = {
         togglePause: 'Pause / Resume',
         toggleHide: 'Hide / Show',
-        cycleTheme: 'Cycle Active Theme'
+        cycleTheme: 'Cycle Active Theme',
+        toggleLyrics: 'Toggle Desktop Lyrics'
     };
     let statusTimeout = null;
 
@@ -1586,7 +1587,8 @@ refreshThemeProfiles();
         const hotkeys = [
             { inputId: 'hotkey-toggle-pause', btnId: 'btn-edit-toggle-pause', clearBtnId: 'btn-clear-toggle-pause', key: 'togglePause' },
             { inputId: 'hotkey-toggle-hide', btnId: 'btn-edit-toggle-hide', clearBtnId: 'btn-clear-toggle-hide', key: 'toggleHide' },
-            { inputId: 'hotkey-cycle-theme', btnId: 'btn-edit-cycle-theme', clearBtnId: 'btn-clear-cycle-theme', key: 'cycleTheme' }
+            { inputId: 'hotkey-cycle-theme', btnId: 'btn-edit-cycle-theme', clearBtnId: 'btn-clear-cycle-theme', key: 'cycleTheme' },
+            { inputId: 'hotkey-toggle-lyrics', btnId: 'btn-edit-toggle-lyrics', clearBtnId: 'btn-clear-toggle-lyrics', key: 'toggleLyrics' }
         ];
 
         hotkeys.forEach(({ inputId, btnId, clearBtnId, key }) => {
@@ -1795,6 +1797,7 @@ refreshThemeProfiles();
         const pauseInput = document.getElementById('hotkey-toggle-pause');
         const hideInput = document.getElementById('hotkey-toggle-hide');
         const cycleInput = document.getElementById('hotkey-cycle-theme');
+        const lyricsInput = document.getElementById('hotkey-toggle-lyrics');
         
         const failures = settings.shortcutRegistrationFailures || {};
         const checkFailure = (input, key) => {
@@ -1812,11 +1815,13 @@ refreshThemeProfiles();
         checkFailure(pauseInput, 'togglePause');
         checkFailure(hideInput, 'toggleHide');
         checkFailure(cycleInput, 'cycleTheme');
+        checkFailure(lyricsInput, 'toggleLyrics');
         
         const failedNames = [];
         if (failures.togglePause) failedNames.push('Pause / Resume');
         if (failures.toggleHide) failedNames.push('Hide / Show');
         if (failures.cycleTheme) failedNames.push('Cycle Theme');
+        if (failures.toggleLyrics) failedNames.push('Toggle Desktop Lyrics');
         
         if (failedNames.length > 0) {
             const msg = `⚠️ Failed to register: "${failedNames.join(', ')}" (taken by another app). Try another hotkey.`;
@@ -2501,9 +2506,12 @@ refreshThemeProfiles();
                 const pauseInput = document.getElementById('hotkey-toggle-pause');
                 const hideInput = document.getElementById('hotkey-toggle-hide');
                 const cycleInput = document.getElementById('hotkey-cycle-theme');
+                const lyricsInput = document.getElementById('hotkey-toggle-lyrics');
                 if (pauseInput) pauseInput.value = settings.shortcuts.togglePause || 'None';
                 if (hideInput) hideInput.value = settings.shortcuts.toggleHide || 'None';
                 if (cycleInput) cycleInput.value = settings.shortcuts.cycleTheme || 'None';
+                if (lyricsInput) lyricsInput.value = settings.shortcuts.toggleLyrics || 'None';
+                if (lyricsShortcutBadge) lyricsShortcutBadge.textContent = settings.shortcuts.toggleLyrics || 'None';
             }
             checkHotkeyRegistrationFailures(settings);
 
@@ -2627,6 +2635,11 @@ refreshThemeProfiles();
                 }
                 refreshDisplaysUI(mm);
             }
+
+            // Load Desktop Lyrics settings
+            if (settings.desktopLyrics) {
+                applyDesktopLyricsUI(settings.desktopLyrics);
+            }
             
             // set custom variables into UI if they exist globally or on the active theme
             const activeThemeData = settings[settings.selectedTheme] || {};
@@ -2712,6 +2725,7 @@ refreshThemeProfiles();
                 const pauseInput = document.getElementById('hotkey-toggle-pause');
                 const hideInput = document.getElementById('hotkey-toggle-hide');
                 const cycleInput = document.getElementById('hotkey-cycle-theme');
+                const lyricsInput = document.getElementById('hotkey-toggle-lyrics');
                 if (pauseInput && nextSettings.shortcuts.togglePause !== undefined && activeRecordingKey !== 'togglePause') {
                     pauseInput.value = nextSettings.shortcuts.togglePause || 'None';
                 }
@@ -2720,6 +2734,12 @@ refreshThemeProfiles();
                 }
                 if (cycleInput && nextSettings.shortcuts.cycleTheme !== undefined && activeRecordingKey !== 'cycleTheme') {
                     cycleInput.value = nextSettings.shortcuts.cycleTheme || 'None';
+                }
+                if (lyricsInput && nextSettings.shortcuts.toggleLyrics !== undefined && activeRecordingKey !== 'toggleLyrics') {
+                    lyricsInput.value = nextSettings.shortcuts.toggleLyrics || 'None';
+                }
+                if (lyricsShortcutBadge && nextSettings.shortcuts.toggleLyrics !== undefined) {
+                    lyricsShortcutBadge.textContent = nextSettings.shortcuts.toggleLyrics || 'None';
                 }
             }
             checkHotkeyRegistrationFailures(nextSettings);
@@ -2920,6 +2940,10 @@ refreshThemeProfiles();
                 } else {
                     refreshDisplaysUI(mm);
                 }
+            }
+            if (nextSettings.desktopLyrics !== undefined) {
+                cachedSettings.desktopLyrics = nextSettings.desktopLyrics;
+                applyDesktopLyricsUI(nextSettings.desktopLyrics);
             }
         });
     } else {
