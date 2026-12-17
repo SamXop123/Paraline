@@ -6808,3 +6808,114 @@ test("multiMonitorThemes - bioluminescence freezes on pause, survives clock rese
   runBioFrames(polarisTrack(8).map((f) => ({ level: f.level })));
   assert.ok(bioSnapshot().beats >= 6, `${bioSnapshot().beats} beats from the level only`);
 });
+
+
+test("multiMonitorThemes - shared hexToHsl, custom multipliers, pause freeze, and dual-layer state resets", () => {
+  loadTheme("shared.js");
+  assert.deepStrictEqual(window.ParalineShared.hexToHsl("not-a-color"), { h: 0, s: 0, l: 0 });
+
+  function makeFullCtx() {
+    const ops = [];
+    const ctx = {
+      ops,
+      saves: 0,
+      restores: 0,
+      globalAlpha: 1,
+      shadowBlur: 0,
+      shadowColor: "transparent",
+      lineWidth: 1,
+      strokeStyle: "",
+      fillStyle: "",
+      save() { ctx.saves += 1; },
+      restore() { ctx.restores += 1; },
+      beginPath() {},
+      closePath() {},
+      clip() {},
+      moveTo(x, y) { ops.push(["moveTo", Number(x.toFixed(2)), Number(y.toFixed(2))]); },
+      lineTo(x, y) { ops.push(["lineTo", Number(x.toFixed(2)), Number(y.toFixed(2))]); },
+      quadraticCurveTo(cx, cy, x, y) { ops.push(["quad", Number(x.toFixed(2)), Number(y.toFixed(2))]); },
+      arc(x, y, r) { ops.push(["arc", Number(x.toFixed(2)), Number(y.toFixed(2)), Number(r.toFixed(2))]); },
+      rect(x, y, w, h) { ops.push(["rect", x, y, w, h]); },
+      roundRect(x, y, w, h) { ops.push(["roundRect", Number(x.toFixed(2)), Number(y.toFixed(2))]); },
+      fillRect(x, y, w, h) { ops.push(["fillRect", x, y, w, h, ctx.globalAlpha]); },
+      fill() { ops.push(["fill", ctx.globalAlpha]); },
+      stroke() { ops.push(["stroke", ctx.globalAlpha, ctx.lineWidth]); },
+      createLinearGradient() {
+        const stops = [];
+        return { stops, addColorStop(_p, c) { stops.push(c); } };
+      },
+      createRadialGradient() {
+        const stops = [];
+        return { stops, addColorStop(_p, c) { stops.push(c); } };
+      },
+      setTransform() {}
+    };
+    return ctx;
+  }
+
+  // FlowBorder: balanced save/restore and shadow reset with invalid custom colors
+  loadTheme("flowBorder.js");
+  const flowCtx = makeFullCtx();
+  window.ParalineFlowBorder.drawFlowBorder({
+    context: flowCtx,
+    width: 1920,
+    height: 1080,
+    smoothedLevel: 0.5,
+    flowTravelDistance: 120,
+    settings: { colorStyle: "custom", customColors: ["invalid", "bad"] },
+    performanceMode: "quality"
+  });
+  assert.strictEqual(flowCtx.saves, flowCtx.restores);
+  assert.strictEqual(flowCtx.shadowBlur, 0);
+  assert.strictEqual(flowCtx.globalAlpha, 1);
+
+  // RippleFlow: custom sensitivity multiplier and custom intensity profile
+  loadTheme("rippleFlow.js");
+  assert.ok(Math.abs(window.ParalineRippleFlow.getRippleFlowAudioMultiplier({ sensitivity: "custom", customSensitivity: 60 }) - 6.4) < 1e-9);
+  const rippleCtx = makeFullCtx();
+  window.ParalineRippleFlow.drawRippleFlow({
+    context: createLayerProxy(rippleCtx, 0.5),
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.6,
+    settings: { mode: "flatRipples", intensity: "custom", customSensitivity: 60 }
+  });
+  assert.strictEqual(rippleCtx.saves, rippleCtx.restores);
+  assert.strictEqual(rippleCtx.shadowBlur, 0);
+
+  // CrimsonDusk: balanced save/restore, no option mutation, shadow & alpha reset
+  loadTheme("crimsonDusk.js");
+  const crimsonOptions = {
+    context: makeFullCtx(),
+    width: 1920,
+    height: 1080,
+    time: 2.0,
+    smoothedLevel: 0.5,
+    settings: { barMode: "both", glowStrength: "strong" },
+    performanceMode: "quality"
+  };
+  window.ParalineCrimsonDusk.drawCrimsonDusk(crimsonOptions);
+  assert.strictEqual("reducedMotion" in crimsonOptions, false);
+  assert.strictEqual(crimsonOptions.context.saves, crimsonOptions.context.restores);
+  assert.strictEqual(crimsonOptions.context.shadowBlur, 0);
+  assert.strictEqual(crimsonOptions.context.globalAlpha, 1);
+
+  // DotParticles & AuroraDrift: pause frames (delta === 0) are identical
+  loadTheme("dotParticles.js");
+  const dotFirst = makeFullCtx();
+  window.ParalineDotParticles.drawDotParticles({ context: dotFirst, width: 1920, height: 1080, time: 1.0, smoothedLevel: 0.5, settings: { directionBehavior: "beatReactive" } });
+  const dotSecond = makeFullCtx();
+  window.ParalineDotParticles.drawDotParticles({ context: dotSecond, width: 1920, height: 1080, time: 1.0, smoothedLevel: 0.9, settings: { directionBehavior: "beatReactive" } });
+  assert.deepStrictEqual(dotSecond.ops, dotFirst.ops);
+  assert.strictEqual(dotSecond.saves, dotSecond.restores);
+  assert.strictEqual(dotSecond.shadowBlur, 0);
+
+  loadTheme("auroraDrift.js");
+  const aurFirst = makeFullCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({ context: aurFirst, width: 1920, height: 1080, time: 2.0, smoothedLevel: 0.5, settings: {} });
+  const aurSecond = makeFullCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({ context: aurSecond, width: 1920, height: 1080, time: 2.0, smoothedLevel: 0.9, settings: {} });
+  assert.deepStrictEqual(aurSecond.ops, aurFirst.ops);
+  assert.strictEqual(aurSecond.saves, aurSecond.restores);
+});

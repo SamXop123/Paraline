@@ -124,3 +124,50 @@ test("createLyricsService fetches synced lyrics, caches to disk, and falls back 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test("createLyricsService skips disk write on confirmed miss and keeps persisted cache intact", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "paraline-lyrics-miss-test-"));
+  const hitFetch = async (url) => {
+    if (url.includes("/api/get?")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          syncedLyrics: "[00:02.00]Kept line",
+          plainLyrics: "Kept line"
+        })
+      };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+
+  const missFetch = async (url) => {
+    if (url.includes("/api/search?")) {
+      return { ok: true, status: 200, json: async () => [] };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+
+  try {
+    const service = createLyricsService({ userDataPath: tmpDir, fetchImpl: hitFetch });
+    const hit = await service.getLyricsForTrack({ title: "Kept Track", artist: "Artist" });
+    assert.strictEqual(hit.mode, "synced");
+
+    const cacheFile = path.join(tmpDir, "lyrics-cache.json");
+    assert.strictEqual(fs.existsSync(cacheFile), true);
+    const mtimeAfterHit = fs.statSync(cacheFile).mtimeMs;
+
+    const missService = createLyricsService({ userDataPath: tmpDir, fetchImpl: missFetch });
+    const miss = await missService.getLyricsForTrack({ title: "__proto__", artist: "Unknown" });
+    assert.strictEqual(miss.mode, "none");
+    assert.strictEqual(miss.persist, false);
+
+    // Miss lookup did not rewrite the disk cache or lose the persisted entry
+    assert.strictEqual(fs.statSync(cacheFile).mtimeMs, mtimeAfterHit);
+    const reloaded = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+    assert.strictEqual(Object.keys(reloaded).length, 1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -622,3 +622,51 @@ test("createAudioBridge - forwards media updates and replays media/bottom-window
     fakeSpawn = null;
   }
 });
+
+
+test("createAudioBridge - reassembles split UTF-8 chunks and ignores stale exited helper after restart", () => {
+  const mediaUpdates = [];
+  const procs = [];
+  fakeHelperExists = true;
+  fakeSpawn = () => {
+    const p = createFakeHelperProcess();
+    procs.push(p);
+    return p;
+  };
+
+  try {
+    const bridge = createAudioBridge(
+      () => {},
+      () => {},
+      () => {},
+      (media) => mediaUpdates.push(media)
+    );
+
+    bridge.start();
+    assert.strictEqual(procs.length, 1);
+
+    // Split a multi-byte UTF-8 JSON line across two stdout chunks
+    const lineBuf = Buffer.from('{"type":"media","active":true,"title":"Café — 音楽","artist":"Mötley","status":"playing","positionMs":1000,"durationMs":10000}\n', "utf8");
+    const splitAt = lineBuf.indexOf(Buffer.from("音", "utf8")) + 1;
+    procs[0].stdout.emit("data", lineBuf.subarray(0, splitAt));
+    procs[0].stdout.emit("data", lineBuf.subarray(splitAt));
+
+    assert.strictEqual(mediaUpdates.length, 1);
+    assert.strictEqual(mediaUpdates[0].title, "Café — 音楽");
+
+    const firstProc = procs[0];
+    bridge.restart();
+    assert.strictEqual(procs.length, 2);
+
+    // Stale events from the replaced process must be ignored and not enqueue retries
+    firstProc.stdout.emit("data", Buffer.from('{"type":"media","active":true,"title":"Stale","status":"playing"}\n', "utf8"));
+    firstProc.emit("exit", 1);
+    assert.strictEqual(mediaUpdates.length, 1);
+    assert.strictEqual(procs.length, 2);
+
+    bridge.stop();
+  } finally {
+    fakeHelperExists = false;
+    fakeSpawn = null;
+  }
+});

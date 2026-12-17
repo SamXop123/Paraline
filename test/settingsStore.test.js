@@ -1525,3 +1525,36 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
     "None"
   );
 });
+
+
+test("settingsStore - createDefaultSettings clones nested arrays, accepts duplicate Copy names, and preserves partial non-legacy objects", () => {
+  const d1 = createDefaultSettings();
+  const d2 = createDefaultSettings();
+
+  assert.ok(Array.isArray(d1.customColors) && d1.customColors.length === 3);
+  d1.customColors[0] = "#123456";
+  d1.sideBars.customColors[0] = "#abcdef";
+  d1.sideBraids.customColors[0] = "#fedcba";
+  d1.synthwaveHorizon.customColors[0] = "#111111";
+  d1.auroraDrift.gradientStops[0].color = "#222222";
+
+  assert.notStrictEqual(d2.customColors[0], "#123456");
+  assert.notStrictEqual(d2.sideBars.customColors[0], "#abcdef");
+  assert.notStrictEqual(d2.sideBraids.customColors[0], "#fedcba");
+  assert.notStrictEqual(d2.synthwaveHorizon.customColors[0], "#111111");
+  assert.notStrictEqual(d2.auroraDrift.gradientStops[0].color, "#222222");
+
+  const dupProfiles = sanitizeProfiles({
+    "Night Chill (Copy)": { selectedTheme: "polaris" },
+    "bad/name": { selectedTheme: "ambientWave" }
+  });
+  assert.deepStrictEqual(Object.keys(dupProfiles), ["Night Chill (Copy)"]);
+
+  const partial = sanitizeSettings({
+    auroraDrift: { intensity: "vivid" },
+    ambientWave: { sensitivity: "high" }
+  });
+  assert.strictEqual(partial.selectedTheme, "ambientWave");
+  assert.strictEqual(partial.auroraDrift.intensity, "vivid");
+  assert.strictEqual(partial.ambientWave.sensitivity, "high");
+});

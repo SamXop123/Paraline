@@ -351,3 +351,25 @@ test("multiMonitorHelper - snapToStandardResolution and formatDisplayLabel", () 
   assert.strictEqual(formatDisplayLabel(null, 0), "Display 1");
   assert.strictEqual(formatDisplayLabel({}, 2), "Display 3");
 });
+
+
+test("multiMonitorHelper - computePanoramicVerticalEdges accumulates yOffset across 3 stacked displays", () => {
+  const top = { id: 10, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+  const mid = { id: 11, bounds: { x: 0, y: 1080, width: 1920, height: 900 } };
+  const bot = { id: 12, bounds: { x: 0, y: 1980, width: 1920, height: 1200 } };
+  const displays = [top, mid, bot];
+
+  const contexts = computeDisplayContexts(displays, top, {
+    targetMode: "all",
+    mirrorMode: false,
+    seamSuppression: true,
+    splitTheme: true
+  });
+
+  assert.strictEqual(contexts.get(10).panoramic.yOffset, 0);
+  assert.strictEqual(contexts.get(10).panoramic.spanHeight, 3180);
+  assert.strictEqual(contexts.get(11).panoramic.yOffset, 1080);
+  assert.strictEqual(contexts.get(11).panoramic.spanHeight, 3180);
+  assert.strictEqual(contexts.get(12).panoramic.yOffset, 1980);
+  assert.strictEqual(contexts.get(12).panoramic.spanHeight, 3180);
+});
