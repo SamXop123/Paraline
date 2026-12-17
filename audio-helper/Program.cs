@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using Microsoft.Win32;
+using Windows.Media.Control;
 
 namespace Paraline.AudioBridge;
 
@@ -52,6 +53,7 @@ internal static class Program
         double nextFrameMs = 0;
 
         WallpaperPollingControl.StartReading();
+        MediaSessionTracker.Start();
         WindowZOrderHelper.Start();
 
         while (true)
@@ -212,6 +214,7 @@ internal static class WallpaperPollingControl
                 }
                 bool enabled = value.GetBoolean();
                 Volatile.Write(ref _mediaEnabled, enabled ? 1 : 0);
+                MediaSessionTracker.NotifyStateChanged(enabled);
                 return true;
             }
 
@@ -495,6 +498,188 @@ internal static class WindowZOrderHelper
                 lastForeground = IntPtr.Zero;
                 await Task.Delay(600).ConfigureAwait(false);
             }
+        }
+    }
+}
+
+internal static class MediaSessionTracker
+{
+    private static GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private static GlobalSystemMediaTransportControlsSession? _trackedSession;
+    private static string _trackedSourceAppId = "";
+    private static int _propsDirty = 1;
+    private static string _cachedTitle = "";
+    private static string _cachedArtist = "";
+    private static string _cachedAlbum = "";
+    private static long _lastPropsFetchAtMs;
+    private static string _lastSignature = "";
+    private static string _lastStatus = "";
+    private static long _lastAnchorPosMs;
+    private static long _lastAnchorAtMs;
+    private static long _lastEmitAtMs;
+    private static bool _wasActive;
+
+    internal static void Start()
+    {
+        _ = Task.Run(RunLoop);
+    }
+
+    internal static void NotifyStateChanged(bool enabled)
+    {
+        if (!enabled)
+        {
+            DetachTrackedSession();
+            _lastSignature = "";
+            _lastStatus = "";
+            _wasActive = false;
+        }
+        else
+        {
+            // Force immediate re-emit on next poll
+            _lastEmitAtMs = 0;
+            _lastSignature = "__refresh__";
+            Volatile.Write(ref _propsDirty, 1);
+        }
+    }
+
+    private static void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
+    {
+        Volatile.Write(ref _propsDirty, 1);
+    }
+
+    private static void AttachSession(GlobalSystemMediaTransportControlsSession? session)
+    {
+        string nextAppId = session?.SourceAppUserModelId ?? "";
+        if (session != null && _trackedSession != null && _trackedSourceAppId == nextAppId)
+        {
+            return;
+        }
+
+        DetachTrackedSession();
+        _trackedSession = session;
+        _trackedSourceAppId = nextAppId;
+        if (_trackedSession != null)
+        {
+            try
+            {
+                _trackedSession.MediaPropertiesChanged += OnMediaPropertiesChanged;
+            }
+            catch
+            {
+                // Ignore if COM session already closed.
+            }
+        }
+
+        _cachedTitle = "";
+        _cachedArtist = "";
+        _cachedAlbum = "";
+        _lastPropsFetchAtMs = 0;
+        Volatile.Write(ref _propsDirty, 1);
+    }
+
+    private static void DetachTrackedSession()
+    {
+        if (_trackedSession == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _trackedSession.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+        }
+        catch
+        {
+            // Ignore COM teardown errors.
+        }
+
+        _trackedSession = null;
+        _trackedSourceAppId = "";
+        _cachedTitle = "";
+        _cachedArtist = "";
+        _cachedAlbum = "";
+        Volatile.Write(ref _propsDirty, 1);
+    }
+
+    private static async Task RunLoop()
+    {
+        while (true)
+        {
+            if (!WallpaperPollingControl.MediaEnabled)
+            {
+                await Task.Delay(400).ConfigureAwait(false);
+                continue;
+            }
+
+            try
+            {
+                if (_manager == null)
+                {
+                    _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().ConfigureAwait(false);
+                }
+
+                await PollOnceAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[MediaTracker] Poll error: {ex.Message}");
+                DetachTrackedSession();
+                _manager = null;
+            }
+
+            await Task.Delay(350).ConfigureAwait(false);
+        }
+    }
+
+    private static string MapStatus(GlobalSystemMediaTransportControlsSessionPlaybackStatus status)
+    {
+        return status switch
+        {
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => "playing",
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => "paused",
+            _ => "stopped"
+        };
+    }
+
+    private static async Task PollOnceAsync()
+    {
+        if (_manager == null)
+        {
+            return;
+        }
+
+        GlobalSystemMediaTransportControlsSession? selected = null;
+        var sessions = _manager.GetSessions();
+        if (sessions != null)
+        {
+            foreach (var session in sessions)
+            {
+                if (session == null) continue;
+                var info = session.GetPlaybackInfo();
+                if (info != null && info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                {
+                    selected = session;
+                    break;
+                }
+            }
+        }
+        selected ??= _manager.GetCurrentSession();
+
+        if (selected == null)
+        {
+            DetachTrackedSession();
+            return;
+        }
+
+        AttachSession(selected);
+        long monoMs = Environment.TickCount64;
+        if (Interlocked.Exchange(ref _propsDirty, 0) == 1 || (monoMs - _lastPropsFetchAtMs >= 15000))
+        {
+            var props = await selected.TryGetMediaPropertiesAsync().AsTask().ConfigureAwait(false);
+            _cachedTitle = (props?.Title ?? "").Trim();
+            _cachedArtist = (props?.Artist ?? "").Trim();
+            _cachedAlbum = (props?.AlbumTitle ?? "").Trim();
+            _lastPropsFetchAtMs = monoMs;
         }
     }
 }
