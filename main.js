@@ -920,6 +920,89 @@ function shouldShowLyricsWindow() {
   return true;
 }
 
+function computeLyricsWindowBounds(display) {
+  const area = display.workArea || display.bounds;
+  const dl = visualizerSettings?.desktopLyrics || {};
+  const fontScale = typeof dl.fontScale === "number" ? dl.fontScale : 1.0;
+  const position = dl.position || "center";
+  const style = dl.style || "kineticPop";
+
+  const scaleFactor = Math.max(0.75, Math.min(1.5, 0.82 + fontScale * 0.24));
+  const baseWidth = style === "posterPunch" ? 820 : 920;
+  const baseHeight = style === "posterPunch" ? 480 : 380;
+  const width = Math.min(area.width, Math.max(680, Math.round(baseWidth * scaleFactor)));
+  const height = Math.min(area.height, Math.max(300, Math.round(baseHeight * scaleFactor)));
+  const marginX = Math.round(area.width * 0.04);
+  const marginY = Math.round(area.height * 0.045);
+
+  let x = area.x + Math.round((area.width - width) / 2);
+  let y = area.y + Math.round((area.height - height) / 2);
+
+  if (position === "bottom") {
+    y = area.y + area.height - height - marginY;
+  } else if (position === "top") {
+    y = area.y + marginY;
+  } else if (position === "topLeft") {
+    x = area.x + marginX;
+    y = area.y + marginY;
+  } else if (position === "bottomLeft") {
+    x = area.x + marginX;
+    y = area.y + area.height - height - marginY;
+  }
+
+  x = Math.max(area.x, Math.min(area.x + area.width - width, x));
+  y = Math.max(area.y, Math.min(area.y + area.height - height, y));
+
+  return { x, y, width, height };
+}
+
+function updateLyricsWindowsBounds() {
+  const targetDisplays = getTargetLyricsDisplays();
+  const displayMap = new Map(targetDisplays.map((d) => [d.id, d]));
+
+  for (const [displayId, win] of lyricsWindows.entries()) {
+    if (!win || win.isDestroyed()) {
+      continue;
+    }
+    const display = displayMap.get(displayId);
+    if (!display) {
+      continue;
+    }
+    const nextBounds = computeLyricsWindowBounds(display);
+    const curBounds = win.getBounds();
+    if (
+      curBounds.x !== nextBounds.x ||
+      curBounds.y !== nextBounds.y ||
+      curBounds.width !== nextBounds.width ||
+      curBounds.height !== nextBounds.height
+    ) {
+      win.setBounds(nextBounds);
+    }
+  }
+}
+
+function updateLyricsWindowsVisibility() {
+  const shouldShow = shouldShowLyricsWindow();
+  let visibilityChanged = false;
+
+  for (const win of getActiveLyricsWindows()) {
+    const isVis = win.isVisible();
+    if (shouldShow && !isVis) {
+      win.setAlwaysOnTop(false);
+      win.setIgnoreMouseEvents(true);
+      win.showInactive();
+      visibilityChanged = true;
+    } else if (!shouldShow && isVis) {
+      win.hide();
+      visibilityChanged = true;
+    }
+  }
+
+  if (visibilityChanged) {
+    syncBottomWindowsWithBridge();
+  }
+}
+
 function buildLyricsStatePayload() {
   return {
     desktopLyrics: visualizerSettings && visualizerSettings.desktopLyrics ? visualizerSettings.desktopLyrics : createDefaultSettings().desktopLyrics,
@@ -997,6 +1080,179 @@ function sendLyricsSync() {
       win.webContents.send("lyrics:sync", payload);
     }
   }
+}
+
+function applyLyricsWindowDisplayState(lyricsWindow, display, { reassertZOrder = false } = {}) {
+  if (!lyricsWindow || lyricsWindow.isDestroyed()) {
+    return;
+  }
+
+  const nextBounds = computeLyricsWindowBounds(display);
+  const curBounds = lyricsWindow.getBounds();
+  if (
+    curBounds.x !== nextBounds.x ||
+    curBounds.y !== nextBounds.y ||
+    curBounds.width !== nextBounds.width ||
+    curBounds.height !== nextBounds.height
+  ) {
+    lyricsWindow.setBounds(nextBounds);
+  }
+
+  if (reassertZOrder) {
+    lyricsWindow.setAlwaysOnTop(false);
+    lyricsWindow.setIgnoreMouseEvents(true);
+    lyricsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
+  }
+}
+
+function destroyLyricsWindowForDisplay(displayId) {
+  const win = lyricsWindows.get(displayId);
+  lyricsWindows.delete(displayId);
+
+  if (win && !win.isDestroyed()) {
+    win.destroy();
+  }
+}
+
+function destroyAllLyricsWindows() {
+  clearLyricsPauseTimer();
+  lyricsPausedAutoHidden = false;
+
+  for (const displayId of Array.from(lyricsWindows.keys())) {
+    destroyLyricsWindowForDisplay(displayId);
+  }
+
+  if (audioBridge && typeof audioBridge.setBottomWindows === "function") {
+    audioBridge.setBottomWindows([]);
+  }
+}
+
+function createLyricsWindow(display) {
+  const existing = lyricsWindows.get(display.id);
+  if (existing && !existing.isDestroyed()) {
+    applyLyricsWindowDisplayState(existing, display, { reassertZOrder: false });
+    return existing;
+  }
+
+  const initialBounds = computeLyricsWindowBounds(display);
+  const lyricsWindow = new BrowserWindow({
+    x: initialBounds.x,
+    y: initialBounds.y,
+    width: initialBounds.width,
+    height: initialBounds.height,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    focusable: false,
+    show: false,
+    backgroundColor: "#00000000",
+    icon: getWindowIconPath(),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js")
+    }
+  });
+
+  lyricsWindow.displayId = display.id;
+  lyricsWindows.set(display.id, lyricsWindow);
+  applyLyricsWindowDisplayState(lyricsWindow, display, { reassertZOrder: true });
+  lyricsWindow.loadFile("lyrics.html");
+
+  const reassertBottom = () => {
+    if (isQuitting || lyricsWindow.isDestroyed() || !lyricsWindow.isVisible()) {
+      return;
+    }
+    lyricsWindow.setAlwaysOnTop(false);
+    lyricsWindow.setIgnoreMouseEvents(true);
+    syncBottomWindowsWithBridge();
+  };
+
+  lyricsWindow.once("ready-to-show", () => {
+    updateLyricsWindowsVisibility();
+    reassertBottom();
+  });
+  lyricsWindow.on("show", reassertBottom);
+  lyricsWindow.on("focus", reassertBottom);
+  lyricsWindow.on("minimize", () => {
+    setTimeout(reassertBottom, 60);
+  });
+
+  lyricsWindow.webContents.on("did-finish-load", () => {
+    updateLyricsWindowsVisibility();
+    reassertBottom();
+    setTimeout(() => {
+      sendLyricsStateToWindow(lyricsWindow);
+    }, 60);
+  });
+
+  lyricsWindow.on("closed", () => {
+    if (lyricsWindows.get(display.id) === lyricsWindow) {
+      lyricsWindows.delete(display.id);
+    }
+    if (!isQuitting && !isReconcilingLyricsWindows && visualizerSettings?.desktopLyrics?.enabled) {
+      reconcileLyricsWindows();
+    } else {
+      syncBottomWindowsWithBridge();
+    }
+  });
+
+  return lyricsWindow;
+}
+
+function getTargetLyricsDisplays() {
+  const allDisplays = screen.getAllDisplays();
+  if (allDisplays.length === 0) {
+    return [];
+  }
+
+  const displayMode = visualizerSettings?.desktopLyrics?.displayMode || "primary";
+  if (displayMode === "all") {
+    return allDisplays;
+  }
+
+  const primary = screen.getPrimaryDisplay();
+  return primary ? [primary] : [allDisplays[0]];
+}
+
+function reconcileLyricsWindows() {
+  const enabled = Boolean(visualizerSettings?.desktopLyrics?.enabled);
+  if (!enabled || isQuitting) {
+    isReconcilingLyricsWindows = true;
+    try {
+      destroyAllLyricsWindows();
+    } finally {
+      isReconcilingLyricsWindows = false;
+    }
+    return;
+  }
+
+  const targetDisplays = getTargetLyricsDisplays();
+  isReconcilingLyricsWindows = true;
+  try {
+    const activeIds = new Set();
+    for (const display of targetDisplays) {
+      activeIds.add(display.id);
+      createLyricsWindow(display);
+    }
+
+    for (const displayId of Array.from(lyricsWindows.keys())) {
+      if (!activeIds.has(displayId)) {
+        destroyLyricsWindowForDisplay(displayId);
+      }
+    }
+  } finally {
+    isReconcilingLyricsWindows = false;
+  }
+
+  updateLyricsWindowsVisibility();
+  sendLyricsState();
 }
 
 // Silent levels are deduplicated: once a silent value has been delivered, more
