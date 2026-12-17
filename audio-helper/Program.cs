@@ -248,6 +248,100 @@ internal static class WallpaperPollingControl
     }
 }
 
+internal static class WindowZOrderHelper
+{
+    private static readonly IntPtr HwndTop = IntPtr.Zero;
+    private const uint SwpNosize = 0x0001;
+    private const uint SwpNomove = 0x0002;
+    private const uint SwpNoactivate = 0x0010;
+    private const uint SwpNoownerzorder = 0x0200;
+    private const uint SwpFlags = SwpNosize | SwpNomove | SwpNoactivate | SwpNoownerzorder;
+    private const int SwShowNoActivate = 4;
+    private const uint GwHwndNext = 2;
+    private const int GwlExstyle = -20;
+    private const int WsExTopmost = 0x00000008;
+    private const int DwmwaCloaked = 14;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetTopWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out Rect lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parentHandle, IntPtr childAfter, string? lclassName, string? windowTitle);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    internal static void Start()
+    {
+        _ = Task.Run(RunLoop);
+    }
+
+    private static bool IsDesktopHostWindow(IntPtr hwnd, string className)
+    {
+        if (className == "Progman")
+        {
+            return true;
+        }
+        if (className == "WorkerW")
+        {
+            return FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero
+                || (GetWindowRect(hwnd, out Rect r) && (r.Right - r.Left) >= 600 && (r.Bottom - r.Top) >= 400);
+        }
+        return false;
+    }
+
+    private static bool IsSystemOverlayOrHelperClass(string className)
+    {
+        return className == "Shell_TrayWnd"
+            || className == "Shell_SecondaryTrayWnd"
+            || className == "EdgeUiInputWndClass"
+            || className == "IME"
+            || className == "MSCTFIME UI"
+            || className == "Windows.UI.Core.CoreWindow"
+            || className == "ApplicationFrameInputSinkWindow";
+    }
+
+}
+
 internal sealed class WasapiLoopbackCapture : IDisposable
 {
     private static readonly Guid ClsidMmDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
