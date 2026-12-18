@@ -13,6 +13,13 @@ internal static class Program
     // Target cadence for "level" messages (matches 60 FPS themes).
     private const double FrameIntervalMs = 1000.0 / 60.0;
     private static readonly object ConsoleLock = new();
+    private static volatile bool _exitRequested;
+    private static int _wallpaperScanInFlight;
+
+    internal static void RequestExit()
+    {
+        _exitRequested = true;
+    }
 
     internal static void WriteStdoutLine(string line)
     {
@@ -27,6 +34,9 @@ internal static class Program
     [DllImport("winmm.dll")]
     private static extern uint timeBeginPeriod(uint period);
 
+    [DllImport("winmm.dll")]
+    private static extern uint timeEndPeriod(uint period);
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -39,10 +49,12 @@ internal static class Program
         WasapiLoopbackCapture? capture = null;
         DateTime lastWallpaperCheck = DateTime.MinValue;
         bool wasWallpaperPollingEnabled = false;
+        bool timerPeriodSet = false;
 
         try
         {
             timeBeginPeriod(1);
+            timerPeriodSet = true;
         }
         catch
         {
@@ -56,31 +68,41 @@ internal static class Program
         MediaSessionTracker.Start();
         WindowZOrderHelper.Start();
 
-        while (true)
+        try
         {
-            try
+            while (!_exitRequested)
             {
-                if (capture == null)
+                try
                 {
-                    capture = new WasapiLoopbackCapture();
-                }
-                else if (capture.HasDefaultDeviceChanged())
-                {
-                    capture.Dispose();
-                    capture = new WasapiLoopbackCapture();
-                }
+                    if (capture == null)
+                    {
+                        capture = new WasapiLoopbackCapture();
+                    }
+                    else if (capture.HasDefaultDeviceChanged())
+                    {
+                        try
+                        {
+                            capture.Dispose();
+                        }
+                        catch
+                        {
+                            // Ignore disposal errors when previous endpoint was invalidated.
+                        }
+                        capture = null;
+                        capture = new WasapiLoopbackCapture();
+                    }
 
-                var level = capture.ReadLevel();
+                    var level = capture.ReadLevel();
 
-                // "type" and "value" keep their original meaning; band fields are additive.
-                var payload = JsonSerializer.Serialize(new
-                {
-                    type = "level",
-                    value = level.Value,
-                    bass = Math.Round(level.Bass, 5),
-                    mids = Math.Round(level.Mids, 5),
-                    highs = Math.Round(level.Highs, 5)
-                });
+                    // "type" and "value" keep their original meaning; band fields are additive.
+                    var payload = JsonSerializer.Serialize(new
+                    {
+                        type = "level",
+                        value = level.Value,
+                        bass = Math.Round(level.Bass, 5),
+                        mids = Math.Round(level.Mids, 5),
+                        highs = Math.Round(level.Highs, 5)
+                    });
 
                 WriteStdoutLine(payload);
 
@@ -376,7 +398,7 @@ internal static class WindowZOrderHelper
                 continue;
             }
 
-            if (!IsWindowVisible(cursor))
+            if (!IsWindowVisible(cursor) || IsIconic(cursor))
             {
                 cursor = GetWindow(cursor, GwHwndNext);
                 continue;
@@ -504,6 +526,7 @@ internal static class WindowZOrderHelper
 
 internal static class MediaSessionTracker
 {
+    private static readonly object StateLock = new();
     private static GlobalSystemMediaTransportControlsSessionManager? _manager;
     private static GlobalSystemMediaTransportControlsSession? _trackedSession;
     private static string _trackedSourceAppId = "";
