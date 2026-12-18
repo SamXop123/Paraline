@@ -101,12 +101,30 @@
         ? 1.08
         : 1;
 
-    drawGlowBand(context, width, height, edgeGradient, glowScale);
-
     const suppressed = settings.suppressedEdges || {};
     const drawTop = (settings.edgeMode === "top" || settings.edgeMode === "both") && !suppressed.top;
     const drawBottom = (settings.edgeMode === "bottom" || settings.edgeMode === "both") && !suppressed.bottom;
-    const topBase = 26 + smoothedLevel * 6;
+
+    if (!drawTop && !drawBottom) {
+      return;
+    }
+
+    context.save();
+    try {
+      if (drawTop && drawBottom) {
+        drawGlowBand(context, width, height, edgeGradient, glowScale);
+      } else if (drawTop) {
+        drawGlowBand(context, width, height * 0.5, edgeGradient, topGlowScale);
+      } else {
+        context.save();
+        context.beginPath();
+        context.rect(0, height * 0.5, width, height * 0.5);
+        context.clip();
+        drawGlowBand(context, width, height, edgeGradient, bottomGlowScale);
+        context.restore();
+      }
+
+      const topBase = 26 + smoothedLevel * 6;
     const bottomBase = height - 62 - smoothedLevel * 18;
     const primaryAmplitude = helperDriven ? 8 + smoothedLevel * 38 : 5 + smoothedLevel * 12;
     const secondaryAmplitude = helperDriven ? 3 + smoothedLevel * 16 : 2 + smoothedLevel * 6;
@@ -208,6 +226,12 @@
         isMirrored,
         performanceMode
       });
+    }
+    } finally {
+      context.shadowBlur = 0;
+      context.shadowColor = "transparent";
+      context.globalAlpha = 1;
+      context.restore();
     }
   }
 
