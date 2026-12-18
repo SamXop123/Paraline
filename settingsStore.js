@@ -11,9 +11,9 @@ function isValidHex(val) {
 // expose a customColors field so corrupted settings cannot reach the renderer.
 function sanitizeCustomColors(input, fallback) {
   if (Array.isArray(input) && input.length === 3 && input.every(isValidHex)) {
-    return input;
+    return [...input];
   }
-  return fallback;
+  return Array.isArray(fallback) ? [...fallback] : fallback;
 }
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -65,7 +65,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     barThickness: "thick",
     sensitivity: "medium",
     barDensity: "medium",
-    customColors: ["#00f2fe", "#4facfe", "#8ee2ff"],
+    customColors: Object.freeze(["#00f2fe", "#4facfe", "#8ee2ff"]),
     customThickness: 4,
     customGap: 7,
     customSensitivity: 30
@@ -123,7 +123,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     braidWidth: "medium",
     colorStyle: "cyanPink",
     flowDirection: "topDown",
-    customColors: ["#00e5ff", "#ff2d7b", "#8ee2ff"],
+    customColors: Object.freeze(["#00e5ff", "#ff2d7b", "#8ee2ff"]),
     customThickness: 4,
     customGap: 7,
     customSensitivity: 30,
@@ -402,10 +402,10 @@ const VALID_MULTI_MONITOR_TARGET_MODES = new Set(["all", "primary", "secondary",
 const RESERVED_PROFILE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 
 // Profile names are restricted to a conservative safe character set
-// (letters, numbers, spaces, underscores, hyphens) with a sane length cap.
-// This matches the validation already applied to imported backup profiles.
-const VALID_PROFILE_NAME_PATTERN = /^[A-Za-z0-9 _-]+$/;
-const MAX_PROFILE_NAME_LENGTH = 100;
+// (letters, numbers, spaces, underscores, hyphens, parentheses) with a 64-char cap,
+// matching main.js profile validation (including duplicate "Name (Copy)" names).
+const VALID_PROFILE_NAME_PATTERN = /^[A-Za-z0-9 _\-()À-ɏ]{1,64}$/;
+const MAX_PROFILE_NAME_LENGTH = 64;
 
 function createDefaultSettings() {
   return {
@@ -414,6 +414,7 @@ function createDefaultSettings() {
     alwaysOnTop: DEFAULT_SETTINGS.alwaysOnTop,
     selectedTheme: DEFAULT_SETTINGS.selectedTheme,
     colorMode: DEFAULT_SETTINGS.colorMode,
+    customColors: [...DEFAULT_SETTINGS.customColors],
     themeAutomation: { ...DEFAULT_SETTINGS.themeAutomation },
     shortcuts: { ...DEFAULT_SETTINGS.shortcuts },
     performanceMode: DEFAULT_SETTINGS.performanceMode,
@@ -429,16 +430,19 @@ function createDefaultSettings() {
     ambientWave: { ...DEFAULT_SETTINGS.ambientWave },
     reactiveBorder: { ...DEFAULT_SETTINGS.reactiveBorder },
     flowBorder: { ...DEFAULT_SETTINGS.flowBorder },
-    sideBars: { ...DEFAULT_SETTINGS.sideBars },
+    sideBars: { ...DEFAULT_SETTINGS.sideBars, customColors: [...DEFAULT_SETTINGS.sideBars.customColors] },
     crimsonDusk: { ...DEFAULT_SETTINGS.crimsonDusk },
     flatRipples: { ...DEFAULT_SETTINGS.flatRipples },
     dotParticles: { ...DEFAULT_SETTINGS.dotParticles },
     rippleFlow: { ...DEFAULT_SETTINGS.rippleFlow },
     snowBubbleParticles: { ...DEFAULT_SETTINGS.snowBubbleParticles },
     edgeCrystals: { ...DEFAULT_SETTINGS.edgeCrystals },
-    sideBraids: { ...DEFAULT_SETTINGS.sideBraids },
-    auroraDrift: { ...DEFAULT_SETTINGS.auroraDrift },
-    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon },
+    sideBraids: { ...DEFAULT_SETTINGS.sideBraids, customColors: [...DEFAULT_SETTINGS.sideBraids.customColors] },
+    auroraDrift: {
+      ...DEFAULT_SETTINGS.auroraDrift,
+      gradientStops: DEFAULT_SETTINGS.auroraDrift.gradientStops.map((stop) => ({ ...stop }))
+    },
+    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon, customColors: [...DEFAULT_SETTINGS.synthwaveHorizon.customColors] },
     patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
     bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] },
     polaris: { ...DEFAULT_SETTINGS.polaris, customColors: [...DEFAULT_SETTINGS.polaris.customColors] },
@@ -454,16 +458,19 @@ function createThemeDefaults() {
     ambientWave: { ...DEFAULT_SETTINGS.ambientWave },
     reactiveBorder: { ...DEFAULT_SETTINGS.reactiveBorder },
     flowBorder: { ...DEFAULT_SETTINGS.flowBorder },
-    sideBars: { ...DEFAULT_SETTINGS.sideBars },
+    sideBars: { ...DEFAULT_SETTINGS.sideBars, customColors: [...DEFAULT_SETTINGS.sideBars.customColors] },
     crimsonDusk: { ...DEFAULT_SETTINGS.crimsonDusk },
     flatRipples: { ...DEFAULT_SETTINGS.flatRipples },
     dotParticles: { ...DEFAULT_SETTINGS.dotParticles },
     rippleFlow: { ...DEFAULT_SETTINGS.rippleFlow },
     snowBubbleParticles: { ...DEFAULT_SETTINGS.snowBubbleParticles },
     edgeCrystals: { ...DEFAULT_SETTINGS.edgeCrystals },
-    sideBraids: { ...DEFAULT_SETTINGS.sideBraids },
-    auroraDrift: { ...DEFAULT_SETTINGS.auroraDrift },
-    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon },
+    sideBraids: { ...DEFAULT_SETTINGS.sideBraids, customColors: [...DEFAULT_SETTINGS.sideBraids.customColors] },
+    auroraDrift: {
+      ...DEFAULT_SETTINGS.auroraDrift,
+      gradientStops: DEFAULT_SETTINGS.auroraDrift.gradientStops.map((stop) => ({ ...stop }))
+    },
+    synthwaveHorizon: { ...DEFAULT_SETTINGS.synthwaveHorizon, customColors: [...DEFAULT_SETTINGS.synthwaveHorizon.customColors] },
     patronusMist: { ...DEFAULT_SETTINGS.patronusMist, customColors: [...DEFAULT_SETTINGS.patronusMist.customColors] },
     bloodlines: { ...DEFAULT_SETTINGS.bloodlines, customColors: [...DEFAULT_SETTINGS.bloodlines.customColors] },
     polaris: { ...DEFAULT_SETTINGS.polaris, customColors: [...DEFAULT_SETTINGS.polaris.customColors] },
@@ -955,7 +962,13 @@ function migrateLegacySettings(input = {}) {
     normalizedInput.edgeCrystals = normalizedInput.edgeFlutter;
   }
 
-  if (VALID_MAIN_THEMES.has(normalizedInput.selectedTheme)) {
+  const hasLegacyFields = (
+    normalizedInput.theme !== undefined ||
+    normalizedInput.sensitivity !== undefined ||
+    normalizedInput.edgeMode !== undefined
+  );
+
+  if (VALID_MAIN_THEMES.has(normalizedInput.selectedTheme) || !hasLegacyFields) {
     return normalizedInput;
   }
 
