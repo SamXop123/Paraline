@@ -813,7 +813,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return clean.split(/[._\\]/).pop() || clean;
     }
 
+    let latestLyricsStatus = null;
+
     function renderLyricsStatusCard(st) {
+        latestLyricsStatus = st;
         if (!lyricsStatusTrack || !lyricsStatusSub || !lyricsSyncPill || !lyricsStatusDot) {
             return;
         }
@@ -1700,7 +1703,11 @@ refreshThemeProfiles();
                 };
 
                 let keyName = e.key;
-                if (domToElectronKeyMap[keyName]) {
+                if (typeof e.code === 'string' && /^Digit[0-9]$/.test(e.code)) {
+                    keyName = e.code.slice(5);
+                } else if (typeof e.code === 'string' && /^Key[A-Z]$/.test(e.code)) {
+                    keyName = e.code.slice(3);
+                } else if (domToElectronKeyMap[keyName]) {
                     keyName = domToElectronKeyMap[keyName];
                 } else if (keyName.length === 1) {
                     keyName = keyName.toUpperCase();
@@ -2092,16 +2099,6 @@ refreshThemeProfiles();
         const btnGithub = document.getElementById('btn-github');
         const btnUpdates = document.getElementById('btn-updates');
         const btnLanding = document.getElementById('btn-landing');
-        const btnResetTheme = document.getElementById('btn-reset-theme');
-        if (btnResetTheme) {
-            btnResetTheme.addEventListener('click', async () => {
-                const ok = await showInlineConfirm("Reset theme settings to default?");
-                if (ok) {
-                    await window.paralineApp.resetActiveThemeSettings();
-                    location.reload();
-                }
-            });
-        }
         function isValidProfileName(name) {
             if (typeof name !== "string" || name.trim() === "") {
                 return { valid: false, message: "Profile name cannot be empty." };
@@ -2272,7 +2269,7 @@ refreshThemeProfiles();
         });
 
         btnLanding.addEventListener('click', () => {
-            window.paralineApp.openExternal("https://paraline.app");
+            window.paralineApp.openExternal("https://paraline.vercel.app");
         });
 
         // ----------------------------------------
@@ -2740,6 +2737,9 @@ refreshThemeProfiles();
                 }
                 if (lyricsShortcutBadge && nextSettings.shortcuts.toggleLyrics !== undefined) {
                     lyricsShortcutBadge.textContent = nextSettings.shortcuts.toggleLyrics || 'None';
+                    if (latestLyricsStatus && !latestLyricsStatus.enabled) {
+                        renderLyricsStatusCard(latestLyricsStatus);
+                    }
                 }
             }
             checkHotkeyRegistrationFailures(nextSettings);
@@ -2823,6 +2823,14 @@ refreshThemeProfiles();
             // Sync Dual Theme settings
             if (nextSettings.selectedTheme !== undefined) {
                 updateSecondaryThemeOptions(nextSettings.selectedTheme);
+                if (
+                    secondaryThemeSelector &&
+                    secondaryThemeSelector.value === nextSettings.selectedTheme &&
+                    (!nextSettings.dualTheme || nextSettings.dualTheme.secondaryTheme === undefined)
+                ) {
+                    secondaryThemeSelector.value = 'none';
+                    renderSecondaryThemeSettings('none');
+                }
             }
 
             if (nextSettings.dualTheme) {
@@ -2844,13 +2852,50 @@ refreshThemeProfiles();
 
             const currentPrimaryTheme = themeSelector ? themeSelector.value : null;
             if (currentPrimaryTheme && nextSettings[currentPrimaryTheme]) {
+                const themeData = nextSettings[currentPrimaryTheme];
                 const primaryDropdowns = document.querySelectorAll('#dynamic-theme-settings .theme-trigger');
                 primaryDropdowns.forEach(dd => {
                     const key = dd.dataset.key;
-                    if (nextSettings[currentPrimaryTheme][key] !== undefined && dd.value !== nextSettings[currentPrimaryTheme][key]) {
-                        dd.value = nextSettings[currentPrimaryTheme][key];
+                    if (themeData[key] !== undefined && dd.value !== themeData[key]) {
+                        dd.value = themeData[key];
                     }
                 });
+                if (Array.isArray(themeData.customColors) && themeData.customColors.length === 3) {
+                    if (color1) color1.value = themeData.customColors[0];
+                    if (color2) color2.value = themeData.customColors[1];
+                    if (color3) color3.value = themeData.customColors[2];
+                }
+                if (typeof themeData.customThickness === 'number' && thicknessSlider) {
+                    thicknessSlider.value = themeData.customThickness;
+                    const valEl = document.getElementById('val-customThickness');
+                    if (valEl) valEl.textContent = themeData.customThickness;
+                }
+                if (typeof themeData.customGap === 'number' && gapSlider) {
+                    gapSlider.value = themeData.customGap;
+                    const valEl = document.getElementById('val-customGap');
+                    if (valEl) valEl.textContent = themeData.customGap;
+                }
+                if (typeof themeData.customSensitivity === 'number' && sensitivitySlider) {
+                    sensitivitySlider.value = themeData.customSensitivity;
+                    const valEl = document.getElementById('val-customSensitivity');
+                    if (valEl) valEl.textContent = (themeData.customSensitivity / 10).toFixed(1);
+                }
+                if (typeof themeData.customSpeed === 'number' && speedSlider) {
+                    speedSlider.value = themeData.customSpeed;
+                    const valEl = document.getElementById('val-customSpeed');
+                    if (valEl) valEl.textContent = (themeData.customSpeed / 10).toFixed(1);
+                }
+                const nextGlow = themeData.customGlowStrength ?? themeData.customGlow;
+                if (typeof nextGlow === 'number' && glowSlider) {
+                    glowSlider.value = nextGlow;
+                    const valEl = document.getElementById('val-customGlow');
+                    if (valEl) valEl.textContent = (nextGlow / 10).toFixed(1);
+                }
+                if (typeof themeData.customBodyOpacity === 'number' && bodySlider) {
+                    bodySlider.value = themeData.customBodyOpacity;
+                    const valEl = document.getElementById('val-customBodyOpacity');
+                    if (valEl) valEl.textContent = `${themeData.customBodyOpacity}%`;
+                }
                 updateDotParticlesBeatControlsVisibility();
             }
 
@@ -2912,7 +2957,7 @@ refreshThemeProfiles();
             }
             // Sync Aurora advanced controls if they are currently visible
             if (themeSelector && themeSelector.value === 'auroraDrift' && nextSettings.auroraDrift) {
-                Object.assign(cachedSettings.auroraDrift || {}, nextSettings.auroraDrift);
+                cachedSettings.auroraDrift = { ...(cachedSettings.auroraDrift || {}), ...nextSettings.auroraDrift };
                 syncAuroraUI();
             }
             if (nextSettings.colorMode !== undefined && colorModeSelector) {
