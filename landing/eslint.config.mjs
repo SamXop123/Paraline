@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated from the desktop themes by scripts/sync-desktop-themes.mjs.
+    "src/lib/desktopThemes/*.js",
   ]),
 ]);
 
