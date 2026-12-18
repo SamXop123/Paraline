@@ -3,15 +3,12 @@
     clamp01,
     computeWrappedDistance,
     getGlowMultiplier,
-    resolveAnimatedColor,
     getCachedColor,
     buildEdgeGradient,
     hexToHsl,
     applyOptimizedShadow,
     getPerformanceMultiplier
   } = window.ParalineShared;
-
-  const RAINBOW_BORDER_INSET = 0;
 
   const FLOW_BORDER_STYLES = {
     rainbow: { mode: "rainbow", saturation: 96, lightness: 64 },
@@ -260,27 +257,35 @@
     const segmentLength = getFlowSegmentLength(settings);
     const glowBlur = (8 + smoothedLevel * 12) * glowMultiplier;
 
-    context.globalAlpha = 1;
-    context.lineCap = "round";
-    context.lineJoin = "round";
+    context.save();
+    try {
+      context.globalAlpha = 1;
+      context.lineCap = "round";
+      context.lineJoin = "round";
 
-    const edgesInfo = isPanoramicActive ? panoramic.edges : null;
-    const topStart = edgesInfo && edgesInfo.top ? edgesInfo.top.startDistance : 0;
-    const rightStart = edgesInfo && edgesInfo.right ? edgesInfo.right.startDistance : width;
-    const bottomStart = edgesInfo && edgesInfo.bottom ? edgesInfo.bottom.startDistance : width + height;
-    const leftStart = edgesInfo && edgesInfo.left ? edgesInfo.left.startDistance : width * 2 + height;
+      const edgesInfo = isPanoramicActive ? panoramic.edges : null;
+      const topStart = edgesInfo && edgesInfo.top ? edgesInfo.top.startDistance : 0;
+      const rightStart = edgesInfo && edgesInfo.right ? edgesInfo.right.startDistance : width;
+      const bottomStart = edgesInfo && edgesInfo.bottom ? edgesInfo.bottom.startDistance : width + height;
+      const leftStart = edgesInfo && edgesInfo.left ? edgesInfo.left.startDistance : width * 2 + height;
 
-    if (activeTop) {
-      drawFlowBorderEdge(context, { x1: left, y1: top, x2: right, y2: top, startDistance: topStart + left, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
-    }
-    if (activeRight) {
-      drawFlowBorderEdge(context, { x1: right, y1: top, x2: right, y2: bottom, startDistance: rightStart + top, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
-    }
-    if (activeBottom) {
-      drawFlowBorderEdge(context, { x1: right, y1: bottom, x2: left, y2: bottom, startDistance: bottomStart + (width - right), perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
-    }
-    if (activeLeft) {
-      drawFlowBorderEdge(context, { x1: left, y1: bottom, x2: left, y2: top, startDistance: leftStart + (height - bottom), perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+      if (activeTop) {
+        drawFlowBorderEdge(context, { x1: left, y1: top, x2: right, y2: top, startDistance: topStart + left, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+      }
+      if (activeRight) {
+        drawFlowBorderEdge(context, { x1: right, y1: top, x2: right, y2: bottom, startDistance: rightStart + top, perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+      }
+      if (activeBottom) {
+        drawFlowBorderEdge(context, { x1: right, y1: bottom, x2: left, y2: bottom, startDistance: bottomStart + (width - right), perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+      }
+      if (activeLeft) {
+        drawFlowBorderEdge(context, { x1: left, y1: bottom, x2: left, y2: top, startDistance: leftStart + (height - bottom), perimeter, travelDistance, direction, thickness, glowBlur, glowMultiplier, segmentLength, colorStyle, performanceMode });
+      }
+    } finally {
+      context.shadowBlur = 0;
+      context.shadowColor = "transparent";
+      context.globalAlpha = 1;
+      context.restore();
     }
   }
 

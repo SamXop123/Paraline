@@ -241,7 +241,12 @@
     } = options;
 
     if (!context || !(width > 0) || !(height > 0)) return;
-    if (settings.suppressedEdges?.bottom) return;
+    if (settings.suppressedEdges?.bottom) {
+      if (Number.isFinite(time)) {
+        lastTime = time;
+      }
+      return;
+    }
 
     const level = clamp01(Number.isFinite(smoothedLevel) ? smoothedLevel : 0);
     const delta = getFrameDelta(time);

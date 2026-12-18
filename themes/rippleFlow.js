@@ -91,6 +91,9 @@
   }
 
   function getRippleFlowAudioMultiplier(settings = {}) {
+    if (settings.sensitivity === "custom" && Number.isFinite(settings.customSensitivity)) {
+      return 3.2 * clamp(settings.customSensitivity / 30, 0.2, 3.4);
+    }
     if (settings.sensitivity === "low") {
       return 2.2;
     }
@@ -101,6 +104,24 @@
   }
 
   function getRippleProfile(settings = {}) {
+    if (settings.intensity === "custom") {
+      const scale = Number.isFinite(settings.customSensitivity)
+        ? clamp(settings.customSensitivity / 30, 0.35, 2.5)
+        : 1.0;
+      return {
+        maxFronts: Math.max(4, Math.min(10, Math.round(6 * (0.75 + 0.25 * scale)))),
+        segmentLength: 20 * (0.7 + 0.3 * scale),
+        lineWidth: 1.85 * (0.8 + 0.2 * scale),
+        baseSpeed: 76 * (0.75 + 0.25 * scale),
+        audioBoost: 124 * scale,
+        spawnInterval: Math.max(0.42, Math.min(0.95, 0.66 / Math.sqrt(scale))),
+        fadePower: 1.3,
+        verticalPulse: 3.4 * scale,
+        breakAmount: 0.09,
+        alpha: clamp(0.74 * (0.78 + 0.22 * scale), 0.45, 0.96)
+      };
+    }
+
     if (settings.intensity === "low") {
       return {
         maxFronts: 5,
@@ -326,10 +347,10 @@
     const coreWidth = frame.profile.lineWidth * frame.lineScale * (1 + SURGE_WIDTH * surge);
     const haloBoost = 1 + SURGE_HALO * surge;
 
-    context.strokeStyle = rgba(color, opacity.toFixed(3));
+    context.strokeStyle = rgba(color, 1);
     for (const pass of frame.passes) {
       context.lineWidth = coreWidth * pass.width;
-      context.globalAlpha = pass.halo ? clamp01(opacity * pass.alpha * haloBoost) : opacity;
+      context.globalAlpha = pass.halo ? clamp01(opacity * pass.alpha * haloBoost) : clamp01(opacity);
       context.beginPath();
       if (vertical) {
         context.moveTo(x, y - halfLength);
