@@ -51,12 +51,18 @@
       performanceMode = "balanced"
     } = options;
 
+    if (!Number.isFinite(width) || width <= 0) {
+      return;
+    }
+
     const step = 20;
     const phaseA = time * speed;
     const phaseB = time * speed * 0.52;
 
+    context.save();
     context.beginPath();
 
+    let lastX = -1;
     for (let x = 0; x <= width; x += step) {
       const sampleX = isMirrored ? (width - x + xOffset) : (x + xOffset);
       const waveA = Math.sin(sampleX * frequency + phaseA);
@@ -69,24 +75,36 @@
       } else {
         context.lineTo(x, y);
       }
+      lastX = x;
+    }
+
+    if (lastX < width) {
+      const sampleX = isMirrored ? xOffset : (width + xOffset);
+      const waveA = Math.sin(sampleX * frequency + phaseA);
+      const waveB = Math.sin(sampleX * frequency * 0.42 - phaseB);
+      const lift = (waveA + waveB) * amplitude;
+      context.lineTo(width, yBase + (invert ? -lift : lift));
     }
 
     context.strokeStyle = color;
     context.lineWidth = lineWidth;
-    context.globalAlpha = opacity * glowScale;
+    context.globalAlpha = clamp01(opacity * glowScale);
     if (opacity > 0.5) {
       applyOptimizedShadow(context, color, (12 + amplitude * 0.22) * glowScale, performanceMode);
     } else {
       context.shadowBlur = 0;
     }
     context.stroke();
+    context.restore();
   }
 
   function drawGlowBand(context, width, height, edgeGradient, glowScale = 1) {
-    context.globalAlpha = glowScale;
+    context.save();
+    context.globalAlpha = clamp01(glowScale);
     context.shadowBlur = 0;
     context.fillStyle = edgeGradient;
     context.fillRect(0, 0, width, height);
+    context.restore();
   }
 
   function drawSoftFill(context, options) {
@@ -105,29 +123,45 @@
       isMirrored = false
     } = options;
 
+    if (!Number.isFinite(width) || width <= 0) {
+      return;
+    }
+
     const step = 24;
     const phaseA = time * speed;
     const phaseB = time * speed * 0.45;
 
+    context.save();
     context.beginPath();
     context.moveTo(0, yBase);
 
+    let lastX = 0;
     for (let x = 0; x <= width; x += step) {
       const sampleX = isMirrored ? (width - x + xOffset) : (x + xOffset);
       const waveA = Math.sin(sampleX * frequency + phaseA);
       const waveB = Math.sin(sampleX * frequency * 0.35 - phaseB);
       const lift = (waveA + waveB) * amplitude;
       context.lineTo(x, yBase + (invert ? -lift : lift));
+      lastX = x;
+    }
+
+    if (lastX < width) {
+      const sampleX = isMirrored ? xOffset : (width + xOffset);
+      const waveA = Math.sin(sampleX * frequency + phaseA);
+      const waveB = Math.sin(sampleX * frequency * 0.35 - phaseB);
+      const lift = (waveA + waveB) * amplitude;
+      context.lineTo(width, yBase + (invert ? -lift : lift));
     }
 
     context.lineTo(width, yBase + (invert ? -thickness : thickness));
     context.lineTo(0, yBase + (invert ? -thickness : thickness));
     context.closePath();
 
-    context.globalAlpha = alphaScale;
+    context.globalAlpha = clamp01(alphaScale);
     context.shadowBlur = 0;
     context.fillStyle = color;
     context.fill();
+    context.restore();
   }
 
   function computeWrappedDistance(leadDistance, segmentDistance, perimeter, direction) {
@@ -159,7 +193,7 @@
 
   function hexToHsl(hex) {
     const rgb = hexToRgb(hex);
-    if (!rgb) return [0, 0, 0];
+    if (!rgb) return { h: 0, s: 0, l: 0 };
     let [ r, g, b ] = rgb;
     r /= 255; g /= 255; b /= 255;
     const max = Math.max(r, g, b), min = Math.min(r, g, b);
@@ -235,11 +269,11 @@
     if (style.mode === "rainbow") {
       key = `r:${style.saturation}:${style.lightness}:${qDist}:${qOffset}:${qOpacity}:${qBoost}`;
     } else if (style.mode === "single") {
-      const qHue = style.hue | 0;
+      const qHue = Number.isFinite(style.hue) ? (style.hue | 0) : "u";
       key = `s:${qHue}:${style.saturation}:${style.lightness}:${qOpacity}:${qBoost}`;
     } else {
-      const qHueA = style.hueA | 0;
-      const qHueB = style.hueB | 0;
+      const qHueA = Number.isFinite(style.hueA) ? (style.hueA | 0) : "u";
+      const qHueB = Number.isFinite(style.hueB) ? (style.hueB | 0) : "u";
       key = `g:${qHueA}:${qHueB}:${style.saturation}:${style.lightness}:${qDist}:${qOffset}:${qOpacity}:${qBoost}`;
     }
 
