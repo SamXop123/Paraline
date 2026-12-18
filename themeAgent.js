@@ -6,33 +6,37 @@ class ThemeAgent {
   }
 
   start() {
-    this.stop(); 
-    
+    this.stop();
+
     const storeData = this.settingsStore.load() || {};
     const config = storeData.themeAutomation;
-    
+
     // Defensive check: Ensure config is a valid object and is enabled
     if (!config || typeof config !== 'object' || !config.enabled) return;
 
     // Guard: Prevent invalid, negative, or tight-loop intervals (minimum 1 minute)
-    let minutes = parseInt(config.checkIntervalMinutes, 10);
-    if (isNaN(minutes) || minutes < 1) {
+    let minutes = parseFloat(config.checkIntervalMinutes);
+    if (!Number.isFinite(minutes) || minutes < 1) {
       minutes = 30; // Safe default fallback
     }
-    const intervalMs = minutes * 60 * 1000;
-    
-    this.evaluateAndApplyTheme(config);
-    
+    const intervalMs = Math.round(minutes * 60 * 1000);
+
+    this.evaluateAndApplyTheme(config, storeData);
+
     this.intervalId = setInterval(() => {
-      const currentStoreData = this.settingsStore.load() || {};
-      const currentConfig = currentStoreData.themeAutomation;
-      
-      if (currentConfig && typeof currentConfig === 'object' && currentConfig.enabled) {
-        this.evaluateAndApplyTheme(currentConfig);
-      } else {
-        this.stop(); // Stop if disabled during active interval
-      }
+      this.checkNow();
     }, intervalMs);
+  }
+
+  checkNow() {
+    const currentStoreData = this.settingsStore.load() || {};
+    const currentConfig = currentStoreData.themeAutomation;
+
+    if (currentConfig && typeof currentConfig === 'object' && currentConfig.enabled) {
+      this.evaluateAndApplyTheme(currentConfig, currentStoreData);
+    } else {
+      this.stop(); // Stop if disabled during active interval
+    }
   }
 
   stop() {
@@ -42,7 +46,7 @@ class ThemeAgent {
     }
   }
 
-  evaluateAndApplyTheme(config) {
+  evaluateAndApplyTheme(config, storeData = null) {
     if (!config || typeof config !== 'object' || !config.enabled) return;
 
     const mode = config.mode || "dayNight";
@@ -69,9 +73,9 @@ class ThemeAgent {
       }
       const targetTheme = isDaytime ? config.dayTheme : config.nightTheme;
 
-      const storeData = this.settingsStore.load() || {};
-      if (targetTheme && storeData.selectedTheme !== targetTheme) {
-        console.log(`[ThemeAgent] Switching theme to: ${targetTheme}`); 
+      const resolvedStoreData = storeData || this.settingsStore.load() || {};
+      if (targetTheme && resolvedStoreData.selectedTheme !== targetTheme) {
+        console.log(`[ThemeAgent] Switching theme to: ${targetTheme}`);
         this.applyThemeCallback(targetTheme);
       }
     } catch (error) {
