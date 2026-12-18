@@ -169,6 +169,10 @@ function createSettingsWindow() {
   settingsWindow.loadFile("settings.html");
   settingsWindow.on("closed", () => {
     settingsWindow = null;
+    if (globalShortcutsSuspended) {
+      globalShortcutsSuspended = false;
+      registerGlobalShortcuts();
+    }
   });
 }
 
@@ -264,15 +268,22 @@ function queryRegistryAndExtractColors() {
   if (process.platform !== "win32") return;
   const { exec } = require("child_process");
   exec('reg query "HKCU\\Control Panel\\Desktop" /v Wallpaper', (err, stdout) => {
-    if (err) return;
-    const match = stdout.match(/Wallpaper\\s+REG_SZ\\s+(.*)/);
+    if (err || typeof stdout !== "string") return;
+    const match = stdout.match(/Wallpaper\s+REG_SZ\s+(.*)/);
     if (!match || !match[1]) return;
-    
+
     const wallpaperPath = match[1].trim();
-    if (wallpaperPath === lastWallpaperPathNode) return;
-    
-    lastWallpaperPathNode = wallpaperPath;
-    
+    let cacheKey = wallpaperPath;
+    try {
+      const stat = fs.statSync(wallpaperPath);
+      cacheKey = `${wallpaperPath}|${stat.mtimeMs}|${stat.size}`;
+    } catch {
+      return;
+    }
+
+    if (cacheKey === lastWallpaperPathNode) return;
+    lastWallpaperPathNode = cacheKey;
+
     const colors = extractColorsFromImageNode(wallpaperPath);
     if (colors) {
       updateWallpaperColors(colors);
@@ -712,20 +723,20 @@ const THEME_ACCENT_PRESETS = Object.freeze({
   reactiveBorder: { rainbow: "#38bdf8", neonBlue: "#00f2fe", neonPurple: "#c084fc", warmGlow: "#fb923c" },
   flowBorder: { rainbow: "#38bdf8", cool: "#22d3ee", warm: "#f97316" },
   sideBars: { white: "#f8fafc", yellow: "#fde047", aqua: "#22d3ee", multicolor: "#a78bfa" },
-  pulseLines: { red: "#fb7185", blue: "#38bdf8", white: "#f1f5f9", multicolor: "#a78bfa" },
+  flatRipples: { red: "#fb7185", blue: "#38bdf8", white: "#f1f5f9", multicolor: "#a78bfa" },
   dotParticles: { default: "#38bdf8" },
   rippleFlow: { red: "#fb7185", blue: "#38bdf8", white: "#e2e8f0" },
   snowBubbleParticles: { default: "#e0f2fe" },
-  edgeCrystals: { blue: "#38bdf8" },
+  edgeCrystals: { blue: "#38bdf8", purple: "#c084fc", red: "#fb7185", white: "#f8fafc" },
   sideBraids: { cyanPink: "#22d3ee", bluePurple: "#818cf8", redBlue: "#f472b6", white: "#f8fafc" },
   auroraDrift: { cyanViolet: "#22d3ee", emeraldSky: "#34d399", sunsetDream: "#fb7185", frozenBlue: "#93c5fd", monochrome: "#e2e8f0" },
   crimsonDusk: { default: "#f43f5e" },
-  synthwaveHorizon: { default: "#f472b6" },
+  synthwaveHorizon: { outrun: "#f472b6", sunset: "#fb923c", neonPink: "#ff007f", electricCyan: "#00f2fe" },
   patronusMist: { silver: "#dbeafe", iceBlue: "#7dd3fc", moonlight: "#a5b4fc", twilight: "#c084fc" },
   bloodlines: { bloodline: "#ef4444", winterBlood: "#f87171", wildfire: "#34d399", obsidianGold: "#fbbf24" },
-  polaris: { auroraWhite: "#e0f2fe", starlight: "#93c5fd", NordicGold: "#fde68a", nordicGold: "#fde68a", celestialViolet: "#c4b5fd" },
-  frostbite: { glacial: "#7dd3fc", permafrost: "#a5f3fc", auroraIce: "#5eead4", silverRime: "#e2e8f0" },
-  eventHorizon: { gargantua: "#fb923c", singularity: "#f59e0b", voidBlue: "#38bdf8", quasar: "#c084fc" },
+  polaris: { polar: "#38bdf8", glacial: "#e0f2fe", twilight: "#a78bfa" },
+  frostbite: { glacier: "#8fd0f5", silver: "#e2e8f0", midnight: "#38bdf8" },
+  eventHorizon: { gargantua: "#fb923c", singularity: "#f59e0b", crimsonNova: "#ef4444", monolith: "#94a3b8" },
   liquidChrome: { iridescent: "#67e8f9", mercury: "#e2e8f0", obsidianChrome: "#94a3b8", roseTitanium: "#f9a8d4" },
   bioluminescence: { abyssal: "#2dd4bf", seafoam: "#5eead4", coralViolet: "#c084fc", moonJelly: "#93c5fd" }
 });
@@ -1262,6 +1273,19 @@ function reconcileDesktopLyricsState() {
   if (!enabled) {
     clearLyricsPauseTimer();
     lyricsPausedAutoHidden = false;
+    latestMediaState = {
+      active: false,
+      title: "",
+      artist: "",
+      album: "",
+      status: "stopped",
+      positionMs: 0,
+      durationMs: 0,
+      updatedAtMs: 0,
+      sourceApp: ""
+    };
+    currentLyricsTrackKey = "";
+    currentLyricsResult = null;
   }
 
   if (audioBridge && typeof audioBridge.setMediaEnabled === "function") {
@@ -2360,6 +2384,19 @@ function buildFlowBorderMenuItems() {
       }))
     },
     {
+      label: "Border Thickness",
+      submenu: [
+        { label: "Thin", value: "thin" },
+        { label: "Medium", value: "medium" },
+        { label: "Thick", value: "thick" }
+      ].map((option) => ({
+        label: option.label,
+        type: "radio",
+        checked: flowSettings.borderThickness === option.value,
+        click: () => updateSettings({ flowBorder: { borderThickness: option.value } })
+      }))
+    },
+    {
       label: "Glow Strength",
       submenu: ["soft", "medium", "strong"].map((strength) => ({
         label: strength[0].toUpperCase() + strength.slice(1),
@@ -3453,12 +3490,16 @@ app.whenReady().then(() => {
   powerMonitor.on("suspend", () => {
     wasPausedBeforeSleep = isPaused;
     isPaused = true;
+    clearLyricsPauseTimer();
     sendVisualizerSettings();
     refreshTrayMenu();
   });
 
   powerMonitor.on("resume", () => {
     isPaused = wasPausedBeforeSleep;
+    if (themeAgent && typeof themeAgent.checkNow === "function") {
+      themeAgent.checkNow();
+    }
     sendVisualizerSettings();
     refreshTrayMenu();
     setTimeout(() => {
@@ -3632,12 +3673,15 @@ app.whenReady().then(() => {
       return { success: false };
     }
 
-    require("fs").writeFileSync(
-      result.filePath,
-      JSON.stringify(profiles[profileName], null, 2)
-    );
-
-    return { success: true };
+    try {
+      require("fs").writeFileSync(
+        result.filePath,
+        JSON.stringify(profiles[profileName], null, 2)
+      );
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err && err.message ? err.message : "Failed to write file" };
+    }
   });
 
   ipcMain.handle("settings:export-all", async () => {
@@ -3664,12 +3708,15 @@ app.whenReady().then(() => {
       return { success: false };
     }
 
-    require("fs").writeFileSync(
-      result.filePath,
-      JSON.stringify(backup, null, 2)
-    );
-
-    return { success: true };
+    try {
+      require("fs").writeFileSync(
+        result.filePath,
+        JSON.stringify(backup, null, 2)
+      );
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err && err.message ? err.message : "Failed to write file" };
+    }
   });
   ipcMain.handle("theme-profiles:import", async () => {
     try {
@@ -3897,10 +3944,6 @@ app.on("before-quit", () => {
     wallpaperPollInterval = null;
   }
 
-  if (themeAgent) {
-    themeAgent.stop();
-  }
-
   if (audioBridge) {
     audioBridge.stop();
   }
@@ -3912,15 +3955,17 @@ app.on("will-quit", () => {
 });
 
 app.on("window-all-closed", () => {
+  if (!isQuitting && screen.getAllDisplays().length === 0) {
+    return;
+  }
+
   isQuitting = true;
   stopSimulatedAudioFallback();
+  stopFocusModePolling();
 
   if (audioBridge) {
     audioBridge.stop();
   }
-
-  stopSimulatedAudioFallback();
-  stopFocusModePolling();
 
   if (process.platform !== "darwin") {
     app.quit();
