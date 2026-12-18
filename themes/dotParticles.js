@@ -24,6 +24,7 @@
   let globalDirection = 1;
   let beatPulse = 0;
   let runningAverage = 0.15; // Running average level for dynamic beat detection threshold
+  let frozenEnergy = 0.24;
   const HEX_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
   function normalizeHexColor(color) {
@@ -370,13 +371,30 @@
     } = options;
 
     ensureParticles(width, height, settings);
-    updateDirectionController(settings, time, smoothedLevel);
 
-    const delta = lastTime ? Math.min(0.05, Math.max(0.001, time - lastTime)) : 1 / 48;
+    let delta = 1 / 48;
+    if (lastTime !== 0) {
+      const rawDelta = time - lastTime;
+      if (rawDelta === 0) {
+        delta = 0;
+      } else if (rawDelta < 0) {
+        delta = 1 / 48;
+      } else {
+        delta = Math.min(0.05, Math.max(0.001, rawDelta));
+      }
+    }
+    lastTime = time;
+
+    if (delta > 0) {
+      beatPulse *= Math.pow(0.14, delta);
+      frozenEnergy = clamp01(Number.isFinite(smoothedLevel) ? smoothedLevel : 0);
+      updateDirectionController(settings, time, frozenEnergy);
+    }
+
     const profile = getMotionProfile(settings);
     const glowScale = getGlowMultiplier(settings.glowStrength);
     const perimeter = Math.max(1, 2 * (width + height));
-    const energy = clamp01(smoothedLevel);
+    const energy = frozenEnergy;
     const isBeatReactive = settings.directionBehavior === "beatReactive";
     const reverseStrength = (isBeatReactive && typeof settings.customReverseStrength === "number")
       ? settings.customReverseStrength
@@ -388,52 +406,60 @@
     const glowBlur = (3.5 + energy * 6.5 + beatPulse * 3.5) * glowScale * getPerformanceMultiplier(performanceMode);
     const particleColors = getParticleColors(settings);
 
-    context.globalAlpha = 1;
-    context.shadowBlur = 0;
+    context.save();
+    try {
+      context.globalAlpha = 1;
+      context.shadowBlur = 0;
+      context.shadowColor = "transparent";
 
-    const useSprites = canUseGlowSprites();
-    const spriteBlur = useSprites ? getOptimizedBlur(glowBlur, performanceMode) : 0;
-    const spriteScale = useSprites ? getContextScale(context) : 1;
+      const useSprites = canUseGlowSprites();
+      const spriteBlur = useSprites ? getOptimizedBlur(glowBlur, performanceMode) : 0;
+      const spriteScale = useSprites ? getContextScale(context) : 1;
 
-    const suppressed = settings.suppressedEdges || {};
-    const mirrorFactor = settings.isMirrored ? -1 : 1;
+      const suppressed = settings.suppressedEdges || {};
+      const mirrorFactor = settings.isMirrored ? -1 : 1;
 
-    for (const particle of particles) {
-      particle.direction = getParticleDirection(particle, settings) * mirrorFactor;
-      particle.distance += delta * speed * particle.speedSeed * particle.direction;
+      for (const particle of particles) {
+        particle.direction = getParticleDirection(particle, settings) * mirrorFactor;
+        if (delta > 0) {
+          particle.distance += delta * speed * particle.speedSeed * particle.direction;
+        }
 
-      particle.distance = ((particle.distance % perimeter) + perimeter) % perimeter;
+        particle.distance = ((particle.distance % perimeter) + perimeter) % perimeter;
 
-      const point = getPerimeterPoint(particle.distance, width, height);
-      if (
-        (suppressed.top && point.normalY === 1) ||
-        (suppressed.right && point.normalX === -1) ||
-        (suppressed.bottom && point.normalY === -1) ||
-        (suppressed.left && point.normalX === 1)
-      ) {
-        continue;
+        const point = getPerimeterPoint(particle.distance, width, height);
+        if (
+          (suppressed.top && point.normalY === 1) ||
+          (suppressed.right && point.normalX === -1) ||
+          (suppressed.bottom && point.normalY === -1) ||
+          (suppressed.left && point.normalX === 1)
+        ) {
+          continue;
+        }
+
+        const jitter = (
+          Math.sin(time * particle.jitterSpeed + particle.phase) * 0.72 +
+          Math.sin(time * particle.jitterSpeed * 0.47 + particle.phase * 1.9) * 0.28
+        ) * jitterAmount;
+        const radius = 1.15 + particle.sizeSeed * 0.95 + energy * 0.45 + beatPulse * 0.3;
+        const opacity = clamp01(baseOpacity * (0.82 + particle.sizeSeed * 0.28));
+        const x = point.x + point.normalX * jitter;
+        const y = point.y + point.normalY * jitter;
+
+        const color = particleColors[particle.colorIndex % particleColors.length];
+        if (useSprites) {
+          drawSpriteDot(context, x, y, radius, color, opacity, spriteBlur, spriteScale);
+        } else {
+          drawDot(context, x, y, radius, color, opacity, glowBlur, performanceMode);
+        }
       }
 
-      const jitter = (
-        Math.sin(time * particle.jitterSpeed + particle.phase) * 0.72 +
-        Math.sin(time * particle.jitterSpeed * 0.47 + particle.phase * 1.9) * 0.28
-      ) * jitterAmount;
-      const radius = 1.15 + particle.sizeSeed * 0.95 + energy * 0.45 + beatPulse * 0.3;
-      const opacity = clamp01(baseOpacity * (0.82 + particle.sizeSeed * 0.28));
-      const x = point.x + point.normalX * jitter;
-      const y = point.y + point.normalY * jitter;
-
-      const color = particleColors[particle.colorIndex % particleColors.length];
-      if (useSprites) {
-        drawSpriteDot(context, x, y, radius, color, opacity, spriteBlur, spriteScale);
-      } else {
-        drawDot(context, x, y, radius, color, opacity, glowBlur, performanceMode);
-      }
+    } finally {
+      context.shadowBlur = 0;
+      context.shadowColor = "transparent";
+      context.globalAlpha = 1;
+      context.restore();
     }
-
-    beatPulse *= Math.pow(0.14, delta);
-    lastTime = time;
-    context.shadowBlur = 0;
   }
 
   window.ParalineDotParticles = {

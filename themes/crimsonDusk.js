@@ -2,7 +2,6 @@
   const {
     clamp01,
     getGlowMultiplier,
-    hexToRgb,
     applyOptimizedShadow,
     getPerformanceMultiplier
   } = window.ParalineShared;
@@ -17,7 +16,6 @@
     warmAmber:    [243, 156,  18],   // #F39C12 — accent
     dustRed:      [220,  80,  20],   // ember mid-tone
     glowGold:     [255, 180,  60],   // bright peak
-    darkEmber:    [160,  40,   8],   // deep ember shadow
   };
 
   // ─── Settings helpers ───────────────────────────────────────────────────────
@@ -43,7 +41,7 @@
       CRIMSON_COLORS.deepCrimson,
       CRIMSON_COLORS.dustRed,
     ];
-    const travel  = (normalizedPos + time * 0.04) % 1;
+    const travel  = (((normalizedPos + time * 0.04) % 1) + 1) % 1;
     const scaled  = travel * palette.length;
     const indexA  = Math.floor(scaled) % palette.length;
     const indexB  = (indexA + 1) % palette.length;
@@ -98,6 +96,26 @@
   let _particlesDensity = null;
   let _particlesWidth = null;
   let _particlesHeight = null;
+  let _lastTime = 0;
+
+  function getCrimsonDelta(time) {
+    if (!Number.isFinite(time)) {
+      return 0;
+    }
+    if (_lastTime === 0) {
+      _lastTime = time;
+      return 1 / 60;
+    }
+    const raw = time - _lastTime;
+    _lastTime = time;
+    if (raw === 0) {
+      return 0;
+    }
+    if (raw < 0) {
+      return 1 / 60;
+    }
+    return Math.min(0.05, Math.max(0.001, raw));
+  }
 
   function initCrimsonParticles(width, height, density) {
     const count = density === "dense" ? 60 : density === "sparse" ? 20 : 36;
@@ -147,6 +165,7 @@
     const perfMultiplier = getPerformanceMultiplier(performanceMode);
     const motionScale = options.reducedMotion ? 0.15 : 1;
     const speedBoost = (1 + smoothedLevel * 0.8) * motionScale;
+    const frameScale = (options.delta || 0) * 60;
 
     context.globalAlpha = 1;
     context.shadowBlur = 0;
@@ -154,13 +173,15 @@
     for (let i = 0; i < _crimsonParticles.length; i++) {
       const p = _crimsonParticles[i];
 
-      p.y -= p.speed * speedBoost * perfMultiplier;
-      p.x += p.drift * motionScale;
-      p.life += 0.004 * speedBoost;
+      if (frameScale > 0) {
+        p.y -= p.speed * speedBoost * perfMultiplier * frameScale;
+        p.x += p.drift * motionScale * frameScale;
+        p.life += 0.004 * speedBoost * frameScale;
 
-      if (p.life >= p.maxLife || p.y < -20) {
-        _crimsonParticles[i] = createEmberParticle(width, height, false);
-        continue;
+        if (p.life >= p.maxLife || p.y < -20) {
+          _crimsonParticles[i] = createEmberParticle(width, height, false);
+          continue;
+        }
       }
 
       const lifeRatio = p.life / p.maxLife;
@@ -208,21 +229,29 @@
     context.globalAlpha = 1;
     context.shadowBlur  = 0;
 
+    const isMirrored = Boolean(settings.isMirrored);
+    const panXOffset = (settings.panoramic && typeof settings.panoramic.xOffset === "number") ? settings.panoramic.xOffset : 0;
+    const panSpanWidth = (settings.panoramic && typeof settings.panoramic.spanWidth === "number" && settings.panoramic.spanWidth > 0)
+      ? settings.panoramic.spanWidth
+      : width;
+
     for (let i = 0; i < barCount; i++) {
-      const normalizedI   = i / (barCount - 1);               // 0 → 1
+      const rawNormalizedI = i / (barCount - 1);               // 0 -> 1
+      const normalizedI   = isMirrored ? 1 - rawNormalizedI : rawNormalizedI;
       const distCenter    = Math.abs(normalizedI - 0.5) / 0.5; // 0=center, 1=edge
       const centerEnvelope = Math.pow(1 - distCenter, 1.2);
+      const x = startX + i * step;
+      const worldPhase = (panXOffset + (isMirrored ? (width - (x - startX)) : (x - startX))) / Math.max(1, step);
 
       // Organic noise per bar
-      const noise = Math.sin(time * 3.2 + i * 0.42) * 0.4
-                  + Math.sin(time * 1.9 + i * 0.71) * 0.3
+      const noise = Math.sin(time * 3.2 + worldPhase * 0.42) * 0.4
+                  + Math.sin(time * 1.9 + worldPhase * 0.71) * 0.3
                   + 0.3;
 
       const barH    = Math.max(1.5, maxBarHeight * noise * centerEnvelope);
       const opacity = clamp01(0.55 + smoothedLevel * 0.3 + centerEnvelope * 0.15);
-      const color   = resolveEmberColor(normalizedI, time, opacity);
+      const color   = resolveEmberColor((panXOffset + i * step) / Math.max(1, panSpanWidth), time, opacity);
 
-      const x = startX + i * step;
       const y = baseY - barH;
 
       // Gradient per bar height: bright top → deep bottom, opacity via globalAlpha
@@ -283,18 +312,26 @@
     context.globalAlpha = 1;
     context.shadowBlur  = 0;
 
-    for (let i = 0; i < barCount; i++) {
-      const normalizedI = i / (barCount - 1);
+    const isMirrored = Boolean(settings.isMirrored);
+    const panXOffset = (settings.panoramic && typeof settings.panoramic.xOffset === "number") ? settings.panoramic.xOffset : 0;
+    const panSpanWidth = (settings.panoramic && typeof settings.panoramic.spanWidth === "number" && settings.panoramic.spanWidth > 0)
+      ? settings.panoramic.spanWidth
+      : width;
 
-      const noise = Math.sin(time * 3.0 + i * 0.37) * 0.35
-                  + Math.sin(time * 1.7 + i * 0.63) * 0.35
+    for (let i = 0; i < barCount; i++) {
+      const x = i * step;
+      const worldX = panXOffset + (isMirrored ? (width - x) : x);
+      const normalizedI = worldX / Math.max(1, panSpanWidth);
+      const worldIdx = worldX / Math.max(1, step);
+
+      const noise = Math.sin(time * 3.0 + worldIdx * 0.37) * 0.35
+                  + Math.sin(time * 1.7 + worldIdx * 0.63) * 0.35
                   + 0.3;
 
       const barH    = Math.max(1.5, maxBarHeight * Math.max(0.15, noise));
       const opacity = clamp01(0.5 + smoothedLevel * 0.32);
       const color   = resolveEmberColor(normalizedI, time, opacity);
 
-      const x = i * step;
       const y = baseY - barH;
 
       context.fillStyle = getBarGradient(context, baseY, barH);
@@ -498,11 +535,11 @@
     _grainPattern = context.createPattern(_grainCanvas, "repeat");
   }
 
-  function drawCrimsonFilmGrain(context, width, height, reducedMotion) {
+  function drawCrimsonFilmGrain(context, width, height, reducedMotion, delta = 1 / 60) {
     if (typeof context.createPattern !== "function") {
       return;
     }
-    if (!_grainPattern || (!reducedMotion && Math.random() < 0.3)) {
+    if (!_grainPattern || (delta > 0 && !reducedMotion && Math.random() < 0.3)) {
       buildGrainTexture(context);
     }
     if (!_grainPattern) {
@@ -540,39 +577,54 @@
       context,
       width,
       height,
-      settings,
+      time,
+      settings = {},
       smoothedLevel,
     } = options;
 
     const reducedMotion = prefersReducedMotion();
-    options.reducedMotion = reducedMotion;
+    const delta = getCrimsonDelta(time);
+    const drawOptions = {
+      ...options,
+      settings,
+      reducedMotion,
+      delta
+    };
 
     const glowMultiplier = getGlowMultiplier(settings.glowStrength);
     const suppressed = settings.suppressedEdges || {};
 
-    // Always: ambient edge glow
-    drawCrimsonEdgeGlow(context, width, height, smoothedLevel, glowMultiplier, suppressed);
+    context.save();
+    try {
+      // Always: ambient edge glow
+      drawCrimsonEdgeGlow(context, width, height, smoothedLevel, glowMultiplier, suppressed);
 
-    // Always: drifting ember particles
-    drawCrimsonEmberParticles(options);
+      // Always: drifting ember particles
+      drawCrimsonEmberParticles(drawOptions);
 
-    // Bar mode: bottom (default) or side
-    const barMode = settings.barMode || "bottom";
+      // Bar mode: bottom (default) or side
+      const barMode = settings.barMode || "bottom";
 
-    if (barMode === "bottom") {
-      if (!suppressed.bottom) drawCrimsonDuskBottomFull(options);
-    } else if (barMode === "bottomCompact") {
-      if (!suppressed.bottom) drawCrimsonDuskBottom(options);
-    } else if (barMode === "side") {
-      drawCrimsonDuskSide(options);
-    } else if (barMode === "both") {
-      if (!suppressed.bottom) drawCrimsonDuskBottomFull(options);
-      drawCrimsonDuskSide(options);
-    }
+      if (barMode === "bottom") {
+        if (!suppressed.bottom) drawCrimsonDuskBottomFull(drawOptions);
+      } else if (barMode === "bottomCompact") {
+        if (!suppressed.bottom) drawCrimsonDuskBottom(drawOptions);
+      } else if (barMode === "side") {
+        drawCrimsonDuskSide(drawOptions);
+      } else if (barMode === "both") {
+        if (!suppressed.bottom) drawCrimsonDuskBottomFull(drawOptions);
+        drawCrimsonDuskSide(drawOptions);
+      }
 
-    // Optional: film grain overlay
-    if (settings.filmGrain === "on") {
-      drawCrimsonFilmGrain(context, width, height, reducedMotion);
+      // Optional: film grain overlay
+      if (settings.filmGrain === "on") {
+        drawCrimsonFilmGrain(context, width, height, reducedMotion, delta);
+      }
+    } finally {
+      context.shadowBlur = 0;
+      context.shadowColor = "transparent";
+      context.globalAlpha = 1;
+      context.restore();
     }
   }
 

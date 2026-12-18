@@ -430,9 +430,12 @@
     const length = (profile.baseLength + energy * profile.audioLengthBoost) * stroke.lengthSeed * (0.75 + activation * 0.65) * scale * burst;
     const opacity = clamp(0.35 + activation * 0.55 + energy * 0.2, 0.32, 1) * stroke.opacitySeed;
 
+    const drawSide = frame.isMirrored
+      ? (stroke.side === "left" ? "right" : "left")
+      : stroke.side;
     const y = stroke.yBase + flutterY;
-    const edgeX = stroke.side === "left" ? 2.5 : width - 2.5;
-    const inward = stroke.side === "left" ? 1 : -1;
+    const edgeX = drawSide === "left" ? 2.5 : width - 2.5;
+    const inward = drawSide === "left" ? 1 : -1;
     const startX = edgeX + inward * flutterX * 0.32;
     const endX = edgeX + inward * (length + flutterX);
     const tilt = stroke.tiltSeed * (0.6 + energy * 1.4) * scale;
@@ -492,13 +495,15 @@
     updateAudio(getFrameDelta(time), smoothedLevel, audioBands);
 
     const glow = getCrystalGlowMultiplier(settings);
+    const isMirrored = Boolean(settings.isMirrored);
     const frame = {
       profile: getFlutterProfile(settings),
       colors: getEdgeCrystalsSettingsColor(settings),
       scale: getDisplayScale(height),
       passes: GLOW_PASSES[performanceMode] || GLOW_PASSES.balanced,
       haloWidthScale: (0.75 + 0.25 * glow) * (1 + BEAT_HALO_WIDTH * beatPulse),
-      haloAlphaScale: Math.pow(glow, 0.8) * (1 + BEAT_HALO_ALPHA * beatPulse)
+      haloAlphaScale: Math.pow(glow, 0.8) * (1 + BEAT_HALO_ALPHA * beatPulse),
+      isMirrored
     };
     frame.lineWidth = frame.profile.lineWidth * getLineScale(height);
 
@@ -514,8 +519,11 @@
     context.lineCap = "round";
 
     for (const stroke of strokes) {
-      if (!shouldDrawSide(settings, stroke.side)) continue;
-      if ((stroke.side === "left" && suppressLeft) || (stroke.side === "right" && suppressRight)) continue;
+      const drawSide = isMirrored
+        ? (stroke.side === "left" ? "right" : "left")
+        : stroke.side;
+      if (!shouldDrawSide(settings, drawSide)) continue;
+      if ((drawSide === "left" && suppressLeft) || (drawSide === "right" && suppressRight)) continue;
       drawStroke(context, stroke, width, frame);
     }
 

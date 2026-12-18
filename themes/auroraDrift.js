@@ -11,16 +11,6 @@
   //  energy internally through rich folds, sways, and shimmers.
   // ============================================================
 
-  // ----- Future-Proof Configurations -----
-  const CONFIG = {
-    intensity: 1.0,      // overall scaling of height/amplitude
-    turbulence: 1.0,     // intensity of folding and twists
-    glow: 1.0,           // opacity and shadowBlur scale
-    speed: 1.05,          // global movement rate
-    colorPalette: "cyanViolet",
-    layerDensity: "balanced",
-  };
-
   // ----- Aurora ribbon layer definitions -----
   const AURORA_LAYERS = [
     // Layer 0: Deep background haze — widest, slowest, most transparent, very blurry
@@ -181,9 +171,15 @@
   }
 
   function hexToHsl(hex) {
-    hex = hex.replace(/^#/, '');
+    if (typeof hex !== "string") {
+      return [0, 0, 0];
+    }
+    hex = hex.trim().replace(/^#/, '');
     if (hex.length === 3) {
       hex = hex.split('').map(c => c + c).join('');
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) {
+      return [0, 0, 0];
     }
     let r = parseInt(hex.substring(0, 2), 16) / 255;
     let g = parseInt(hex.substring(2, 4), 16) / 255;
@@ -220,7 +216,11 @@
       const curr = stops[i];
       const next = stops[i + 1];
       if (t >= curr.pos && t <= next.pos) {
-        const frac = (t - curr.pos) / (next.pos - curr.pos);
+        const span = next.pos - curr.pos;
+        if (span <= 0) {
+          return next.hsl;
+        }
+        const frac = (t - curr.pos) / span;
         return lerpHSL(curr.hsl, next.hsl, frac);
       }
     }
@@ -492,7 +492,19 @@
     }
 
     // Calculate elapsed frame time (dt) safely
-    const dt = lastTime ? Math.min(0.1, Math.max(0.001, time - lastTime)) : 1 / 60;
+    let dt = 1 / 60;
+    if (lastTime !== 0) {
+      const rawDt = time - lastTime;
+      if (rawDt < 0) {
+        activePulses = [];
+        lastPulseTime = time;
+        dt = 1 / 60;
+      } else if (rawDt === 0) {
+        dt = 0;
+      } else {
+        dt = Math.min(0.1, rawDt);
+      }
+    }
     lastTime = time;
 
     // ----- Majestic, Jitter-Free Audio Processing -----
@@ -500,6 +512,7 @@
 
     // Proper attack/release smoothing function with frame-rate independence, modulated by advanced audio filters
     function smoothSignal(current, target, attack, release) {
+      if (dt <= 0) return current;
       const attackK = attack * cfg.peakSensitivity;
       const releaseK = release / cfg.audioSmoothing;
       const k = target > current ? attackK : releaseK;
@@ -518,16 +531,18 @@
     const bassTarget = rawSurge * 1.6 * cfg.bassInfluence;
     bassLevelState = smoothSignal(bassLevelState, bassTarget, 0.07, 0.02);
 
-    // Manage traveling shockwaves lifespan (max 1.8 seconds)
-    activePulses = activePulses.filter(p => (time - p.birth) < 1.8);
-    // Limit to max 4 active concurrent pulses to prevent rendering overhead and maintain 60 FPS
-    if (rawSurge > 0.16 && (time - lastPulseTime) > 0.38 && activePulses.length < 4) {
-      activePulses.push({
-        birth: time,
-        intensity: Math.min(1.0, rawSurge * 1.8 * cfg.audioReactivityScale),
-        speed: 260 + Math.random() * 80
-      });
-      lastPulseTime = time;
+    if (dt > 0) {
+      // Manage traveling shockwaves lifespan (max 1.8 seconds)
+      activePulses = activePulses.filter(p => (time - p.birth) >= 0 && (time - p.birth) < 1.8);
+      // Limit to max 4 active concurrent pulses to prevent rendering overhead and maintain 60 FPS
+      if (rawSurge > 0.16 && (time - lastPulseTime) > 0.38 && activePulses.length < 4) {
+        activePulses.push({
+          birth: time,
+          intensity: Math.min(1.0, rawSurge * 1.8 * cfg.audioReactivityScale),
+          speed: 260 + Math.random() * 80
+        });
+        lastPulseTime = time;
+      }
     }
 
     // 4. Mid-Range Envelope (Expressiveness)
@@ -547,8 +562,10 @@
     const activeTurbulence = (cfg.turbulence * (0.35 + emotionFactor * 1.10)) / cfg.motionSmoothness;
     const activeGlow = cfg.glow * (0.55 + emotionFactor * 0.25);
 
-    globalDriftPhase += dt * 0.009 * activeSpeed;
-    energyFlowOffset += dt * (0.28 + emotionFactor * 0.90) * activeSpeed;
+    if (dt > 0) {
+      globalDriftPhase += dt * 0.009 * activeSpeed;
+      energyFlowOffset += dt * (0.28 + emotionFactor * 0.90) * activeSpeed;
+    }
 
     const shimmerNoise = Math.sin(time * 66.0) * shimmerLevelState * 0.13 * cfg.audioReactivityScale * cfg.highShimmer;
     const shimmerSparkle = Math.cos(time * 76.0) * shimmerLevelState * 0.22 * cfg.audioReactivityScale * cfg.highShimmer;
@@ -589,6 +606,10 @@
         layerIndex: i,
         actualLayerIndex: li,
         cfg,
+        isMirrored: Boolean(settings.isMirrored),
+        panXOffset: (settings.panoramic && typeof settings.panoramic.xOffset === "number")
+          ? settings.panoramic.xOffset
+          : (typeof settings.xOffset === "number" ? settings.xOffset : 0),
         activeSpeed,
         activeTurbulence,
         activeGlow,
@@ -620,7 +641,9 @@
       shimmerSparkle,
       adjustHSL,
       resolveColor,
-      audioBrightness
+      audioBrightness,
+      isMirrored = false,
+      panXOffset = 0
     } = opts;
 
     const step = cfg.performanceMode === "performance" ? 12 : 6;
@@ -632,23 +655,25 @@
 
     // Beautiful parallax layer translation rates
     const layerParallaxShift = (actualLayerIndex - 2.5) * 40 * cfg.parallaxDepth * Math.sin(time * 0.08);
+    const featherPower = Math.max(0.05, 0.75 * (2.0 - cfg.edgeFeathering));
 
     // ----- Build the Ribbon Crest Coordinates -----
     ensureCrestCapacity(Math.floor(ribbonWidth / step) + 2);
     let segmentCount = 0;
     for (let x = 0; x <= ribbonWidth; x += step) {
       const nx = x / ribbonWidth;
+      const sampleX = (isMirrored ? (ribbonWidth - x) : x) + panXOffset;
 
       const wave1 = Math.sin(
-        x * layer.frequency * cfg.primaryFrequency + globalDriftPhase * layer.speed * 8.0 + layerPhaseOffset
+        sampleX * layer.frequency * cfg.primaryFrequency + globalDriftPhase * layer.speed * 8.0 + layerPhaseOffset
       );
 
       const wave2 = Math.sin(
-        x * layer.frequency * cfg.primaryFrequency * 2.3 + globalDriftPhase * layer.speed * 4.5 + layerPhaseOffset * 0.7
+        sampleX * layer.frequency * cfg.primaryFrequency * 2.3 + globalDriftPhase * layer.speed * 4.5 + layerPhaseOffset * 0.7
       ) * 0.45;
 
       const wave3 = Math.sin(
-        x * 0.012 + time * 0.06 + layerPhaseOffset * 1.3
+        sampleX * 0.012 + time * 0.06 + layerPhaseOffset * 1.3
       ) * 0.10;
 
       const combinedWave = wave1 + wave2 + wave3;
@@ -661,7 +686,7 @@
       const riseHeight = maxRise * 0.45 + combinedWave * amplitude + verticalDrift;
 
       // Border Feathering Clipping Fade
-      const edgeFade = Math.pow(Math.sin(nx * Math.PI), 0.75 * (2.0 - cfg.edgeFeathering));
+      const edgeFade = Math.pow(Math.max(0, Math.sin(nx * Math.PI)), featherPower);
 
       crestX[segmentCount] = x + xOffset + layerParallaxShift;
       crestRise[segmentCount] = Math.max(2, riseHeight * edgeFade);
@@ -742,7 +767,9 @@
 
     for (let fi = 0; fi < numFilaments; fi++) {
       const fn = fi / (numFilaments - 1 || 1);
-      const xBase = xOffset + fn * ribbonWidth + layerParallaxShift;
+      const localX = fn * ribbonWidth;
+      const xBase = xOffset + localX + layerParallaxShift;
+      const sampleX = (isMirrored ? (ribbonWidth - localX) : localX) + panXOffset;
       const filamentRise = getCrestHeight(xBase);
 
       if (filamentRise < 5) continue;
@@ -755,10 +782,10 @@
         const y = baseY - d;
 
         const sway = Math.sin(
-          xBase * 0.0028 + d * 0.0009 + time * 0.28 * layer.speed + layerPhaseOffset
+          sampleX * 0.0028 + d * 0.0009 + time * 0.28 * layer.speed + layerPhaseOffset
         ) * 36;
 
-        const foldPhase = xBase * 0.015 * cfg.secondaryFrequency - d * (0.007 + actualLayerIndex * 0.0006) + energyFlowOffset * (0.75 + actualLayerIndex * 0.15) + layerPhaseOffset;
+        const foldPhase = sampleX * 0.015 * cfg.secondaryFrequency - d * (0.007 + actualLayerIndex * 0.0006) + energyFlowOffset * (0.75 + actualLayerIndex * 0.15) + layerPhaseOffset;
         const foldAmp = (8 + expressiveness * 45 * activeTurbulence) * (1.0 - t * 0.35) * cfg.turbulenceComplexity;
         const fold = Math.sin(foldPhase) * foldAmp;
 
