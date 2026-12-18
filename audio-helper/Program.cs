@@ -229,10 +229,18 @@ internal static class WallpaperPollingControl
 
     private static void ReadCommands()
     {
-        string? line;
-        while ((line = Console.ReadLine()) != null)
+        try
         {
-            TryApplyCommand(line);
+            string? line;
+            while ((line = Console.ReadLine()) != null)
+            {
+                TryApplyCommand(line);
+            }
+        }
+        finally
+        {
+            // Exit when stdin closes (parent process terminated) so no orphaned helper lingers.
+            Program.RequestExit();
         }
     }
 
@@ -385,8 +393,7 @@ internal static class WindowZOrderHelper
         }
         if (className == "WorkerW")
         {
-            return FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero
-                || (GetWindowRect(hwnd, out Rect r) && (r.Right - r.Left) >= 600 && (r.Bottom - r.Top) >= 400);
+            return FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero;
         }
         return false;
     }
@@ -584,20 +591,34 @@ internal static class MediaSessionTracker
 
     internal static void NotifyStateChanged(bool enabled)
     {
-        if (!enabled)
+        bool shouldEmitInactive = false;
+        lock (StateLock)
         {
-            DetachTrackedSession();
-            _lastSignature = "";
-            _lastStatus = "";
-            _wasActive = false;
+            if (!enabled)
+            {
+                shouldEmitInactive = _wasActive;
+                DetachTrackedSession();
+                _lastSignature = "";
+                _lastStatus = "";
+                _wasActive = false;
+            }
+            else
+            {
+                _lastEmitAtMs = 0;
+                _lastSignature = "__refresh__";
+                Volatile.Write(ref _propsDirty, 1);
+            }
         }
-        else
+
+        if (shouldEmitInactive)
         {
-            // Force immediate re-emit on next poll
-            _lastEmitAtMs = 0;
-            _lastSignature = "__refresh__";
-            Volatile.Write(ref _propsDirty, 1);
+            EmitInactive(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }
+    }
+
+    private static void OnManagerSessionsChanged(object? sender, object args)
+    {
+        Volatile.Write(ref _propsDirty, 1);
     }
 
     private static void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
@@ -608,31 +629,34 @@ internal static class MediaSessionTracker
     private static void AttachSession(GlobalSystemMediaTransportControlsSession? session)
     {
         string nextAppId = session?.SourceAppUserModelId ?? "";
-        if (session != null && _trackedSession != null && _trackedSourceAppId == nextAppId)
+        lock (StateLock)
         {
-            return;
-        }
-
-        DetachTrackedSession();
-        _trackedSession = session;
-        _trackedSourceAppId = nextAppId;
-        if (_trackedSession != null)
-        {
-            try
+            if (session != null && _trackedSession != null && _trackedSourceAppId == nextAppId)
             {
-                _trackedSession.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                return;
             }
-            catch
-            {
-                // Ignore if COM session already closed.
-            }
-        }
 
-        _cachedTitle = "";
-        _cachedArtist = "";
-        _cachedAlbum = "";
-        _lastPropsFetchAtMs = 0;
-        Volatile.Write(ref _propsDirty, 1);
+            DetachTrackedSession();
+            _trackedSession = session;
+            _trackedSourceAppId = nextAppId;
+            if (_trackedSession != null)
+            {
+                try
+                {
+                    _trackedSession.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                }
+                catch
+                {
+                    // Ignore if COM session already closed.
+                }
+            }
+
+            _cachedTitle = "";
+            _cachedArtist = "";
+            _cachedAlbum = "";
+            _lastPropsFetchAtMs = 0;
+            Volatile.Write(ref _propsDirty, 1);
+        }
     }
 
     private static void DetachTrackedSession()
@@ -659,6 +683,26 @@ internal static class MediaSessionTracker
         Volatile.Write(ref _propsDirty, 1);
     }
 
+    private static void DetachManager()
+    {
+        if (_manager == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _manager.CurrentSessionChanged -= OnManagerSessionsChanged;
+            _manager.SessionsChanged -= OnManagerSessionsChanged;
+        }
+        catch
+        {
+            // Ignore COM teardown errors.
+        }
+
+        _manager = null;
+    }
+
     private static async Task RunLoop()
     {
         while (true)
@@ -674,6 +718,18 @@ internal static class MediaSessionTracker
                 if (_manager == null)
                 {
                     _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().ConfigureAwait(false);
+                    if (_manager != null)
+                    {
+                        try
+                        {
+                            _manager.CurrentSessionChanged += OnManagerSessionsChanged;
+                            _manager.SessionsChanged += OnManagerSessionsChanged;
+                        }
+                        catch
+                        {
+                            // Ignore optional event hook failures.
+                        }
+                    }
                 }
 
                 await PollOnceAsync().ConfigureAwait(false);
@@ -681,8 +737,11 @@ internal static class MediaSessionTracker
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"[MediaTracker] Poll error: {ex.Message}");
-                DetachTrackedSession();
-                _manager = null;
+                lock (StateLock)
+                {
+                    DetachTrackedSession();
+                }
+                DetachManager();
             }
 
             await Task.Delay(350).ConfigureAwait(false);
@@ -701,39 +760,73 @@ internal static class MediaSessionTracker
 
     private static async Task PollOnceAsync()
     {
-        if (_manager == null)
+        var manager = _manager;
+        if (manager == null)
         {
             return;
         }
 
         GlobalSystemMediaTransportControlsSession? selected = null;
-        var sessions = _manager.GetSessions();
-        if (sessions != null)
+        try
         {
-            foreach (var session in sessions)
+            var sessions = manager.GetSessions();
+            if (sessions != null)
             {
-                if (session == null) continue;
-                var info = session.GetPlaybackInfo();
-                if (info != null && info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                foreach (var session in sessions)
                 {
-                    selected = session;
-                    break;
+                    if (session == null) continue;
+                    try
+                    {
+                        var info = session.GetPlaybackInfo();
+                        if (info != null && info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                        {
+                            selected = session;
+                            break;
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore stale session closing concurrently.
+                    }
                 }
             }
         }
-        selected ??= _manager.GetCurrentSession();
+        catch
+        {
+            // Fall through to GetCurrentSession fallback.
+        }
+
+        if (selected == null)
+        {
+            try
+            {
+                selected = manager.GetCurrentSession();
+            }
+            catch
+            {
+                selected = null;
+            }
+        }
 
         long nowUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         long monoMs = Environment.TickCount64;
 
         if (selected == null)
         {
-            DetachTrackedSession();
-            if (_wasActive)
+            bool emitStopped = false;
+            lock (StateLock)
             {
-                _wasActive = false;
-                _lastSignature = "";
-                _lastStatus = "";
+                DetachTrackedSession();
+                if (_wasActive)
+                {
+                    _wasActive = false;
+                    _lastSignature = "";
+                    _lastStatus = "";
+                    emitStopped = true;
+                }
+            }
+            if (emitStopped)
+            {
                 EmitInactive(nowUnixMs);
             }
             return;
@@ -744,22 +837,42 @@ internal static class MediaSessionTracker
         var playbackInfo = selected.GetPlaybackInfo();
         string status = playbackInfo != null ? MapStatus(playbackInfo.PlaybackStatus) : "stopped";
 
-        if (Interlocked.Exchange(ref _propsDirty, 0) == 1 || (monoMs - _lastPropsFetchAtMs >= 15000))
+        if (Interlocked.Exchange(ref _propsDirty, 0) == 1 || (monoMs - Volatile.Read(ref _lastPropsFetchAtMs) >= 15000))
         {
             var props = await selected.TryGetMediaPropertiesAsync().AsTask().ConfigureAwait(false);
-            _cachedTitle = (props?.Title ?? "").Trim();
-            _cachedArtist = (props?.Artist ?? "").Trim();
-            _cachedAlbum = (props?.AlbumTitle ?? "").Trim();
-            _lastPropsFetchAtMs = monoMs;
+            lock (StateLock)
+            {
+                _cachedTitle = (props?.Title ?? "").Trim();
+                _cachedArtist = (props?.Artist ?? "").Trim();
+                _cachedAlbum = (props?.AlbumTitle ?? "").Trim();
+                Volatile.Write(ref _lastPropsFetchAtMs, monoMs);
+            }
         }
 
-        string title = _cachedTitle;
-        string artist = _cachedArtist;
-        string album = _cachedAlbum;
+        string title;
+        string artist;
+        string album;
+        lock (StateLock)
+        {
+            title = _cachedTitle;
+            artist = _cachedArtist;
+            album = _cachedAlbum;
+        }
 
         if (string.IsNullOrEmpty(title) || status == "stopped")
         {
-            if (_wasActive)
+            bool emitStopped = false;
+            lock (StateLock)
+            {
+                if (_wasActive)
+                {
+                    _wasActive = false;
+                    _lastSignature = "";
+                    _lastStatus = "";
+                    emitStopped = true;
+                }
+            }
+            if (emitStopped)
             {
                 _wasActive = false;
                 _lastSignature = "";
