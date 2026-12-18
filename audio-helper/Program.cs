@@ -874,9 +874,6 @@ internal static class MediaSessionTracker
             }
             if (emitStopped)
             {
-                _wasActive = false;
-                _lastSignature = "";
-                _lastStatus = "";
                 EmitInactive(nowUnixMs);
             }
             return;
@@ -894,7 +891,7 @@ internal static class MediaSessionTracker
             double sinceUpdateMs = (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalMilliseconds;
             if (sinceUpdateMs >= 0 && sinceUpdateMs < 7_200_000)
             {
-                effectivePosMs = (long)Math.Round(rawPosMs + sinceUpdateMs);
+                effectivePosMs = (long)Math.Round(relativePosMs + sinceUpdateMs);
             }
         }
         if (durationMs > 0 && effectivePosMs > (long)durationMs)
@@ -902,25 +899,34 @@ internal static class MediaSessionTracker
             effectivePosMs = (long)durationMs;
         }
 
-        string signature = $"{selected.SourceAppUserModelId}|{title}|{artist}|{album}|{(long)Math.Round(durationMs)}";
-        bool trackChanged = signature != _lastSignature;
-        bool statusChanged = status != _lastStatus;
+        string appId = selected.SourceAppUserModelId ?? "";
+        string signature = $"{appId}|{title}|{artist}|{album}|{(long)Math.Round(durationMs)}";
 
-        long projectedPosMs = _lastStatus == "playing"
-            ? _lastAnchorPosMs + Math.Max(0, monoMs - _lastAnchorAtMs)
-            : _lastAnchorPosMs;
-        bool seeked = !trackChanged && Math.Abs(effectivePosMs - projectedPosMs) > 650;
-        bool heartbeatDue = status == "playing" && (monoMs - _lastEmitAtMs >= 10000);
-
-        if (!_wasActive || trackChanged || statusChanged || seeked || heartbeatDue)
+        bool shouldEmit = false;
+        lock (StateLock)
         {
-            _wasActive = true;
-            _lastSignature = signature;
-            _lastStatus = status;
-            _lastAnchorPosMs = effectivePosMs;
-            _lastAnchorAtMs = monoMs;
-            _lastEmitAtMs = monoMs;
+            bool trackChanged = signature != _lastSignature;
+            bool statusChanged = status != _lastStatus;
+            long projectedPosMs = _lastStatus == "playing"
+                ? _lastAnchorPosMs + Math.Max(0, monoMs - _lastAnchorAtMs)
+                : _lastAnchorPosMs;
+            bool seeked = !trackChanged && Math.Abs(effectivePosMs - projectedPosMs) > 650;
+            bool heartbeatDue = status == "playing" && (monoMs - _lastEmitAtMs >= 10000);
 
+            if (!_wasActive || trackChanged || statusChanged || seeked || heartbeatDue)
+            {
+                _wasActive = true;
+                _lastSignature = signature;
+                _lastStatus = status;
+                _lastAnchorPosMs = effectivePosMs;
+                _lastAnchorAtMs = monoMs;
+                _lastEmitAtMs = monoMs;
+                shouldEmit = true;
+            }
+        }
+
+        if (shouldEmit)
+        {
             var payload = JsonSerializer.Serialize(new
             {
                 type = "media",
@@ -928,7 +934,7 @@ internal static class MediaSessionTracker
                 title,
                 artist,
                 album,
-                sourceApp = selected.SourceAppUserModelId ?? "",
+                sourceApp = appId,
                 status,
                 positionMs = effectivePosMs,
                 durationMs = (long)Math.Round(durationMs),
@@ -971,7 +977,7 @@ internal sealed class WasapiLoopbackCapture : IDisposable
     private DateTime _lastDeviceCheck = DateTime.MinValue;
     private readonly IAudioClient _audioClient;
     private readonly IAudioCaptureClient _captureClient;
-    private readonly IntPtr _mixFormatPointer;
+    private IntPtr _mixFormatPointer;
     private readonly WaveFormatEx _mixFormat;
     private readonly SampleFormat _sampleFormat;
     private readonly int _bytesPerSample;
@@ -992,25 +998,25 @@ internal sealed class WasapiLoopbackCapture : IDisposable
         Marshal.ThrowExceptionForHR(
             _deviceEnumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out _device));
 
-        Marshal.ThrowExceptionForHR(_device.GetId(out var deviceId));
-        _deviceId = deviceId;
+            Marshal.ThrowExceptionForHR(
+                _deviceEnumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out _device));
 
-        var audioClientGuid = IidIAudioClient;
-        Marshal.ThrowExceptionForHR(
-            _device.Activate(ref audioClientGuid, ClsCtx.CLSCTX_ALL, IntPtr.Zero, out var audioClientObject));
+            Marshal.ThrowExceptionForHR(_device.GetId(out var deviceId));
+            _deviceId = deviceId;
 
-        _audioClient = (IAudioClient)audioClientObject;
+            var audioClientGuid = IidIAudioClient;
+            Marshal.ThrowExceptionForHR(
+                _device.Activate(ref audioClientGuid, ClsCtx.CLSCTX_ALL, IntPtr.Zero, out var audioClientObject));
 
-        // The shared-mode mix format is the simplest format to use for loopback capture.
-        Marshal.ThrowExceptionForHR(_audioClient.GetMixFormat(out _mixFormatPointer));
-        _mixFormat = Marshal.PtrToStructure<WaveFormatEx>(_mixFormatPointer);
+            _audioClient = (IAudioClient)audioClientObject;
 
-        (_sampleFormat, _bytesPerSample) = DetectSampleFormat(_mixFormatPointer, _mixFormat);
-        _channelCount = _mixFormat.nChannels;
-        _bands = new BandAnalyzer((int)_mixFormat.nSamplesPerSec);
+            // The shared-mode mix format is the simplest format to use for loopback capture.
+            Marshal.ThrowExceptionForHR(_audioClient.GetMixFormat(out _mixFormatPointer));
+            _mixFormat = Marshal.PtrToStructure<WaveFormatEx>(_mixFormatPointer);
 
-        Marshal.ThrowExceptionForHR(_audioClient.GetDevicePeriod(out var defaultPeriod, out var minimumPeriod));
-        var bufferDuration = Math.Max(minimumPeriod, TimeSpan.FromMilliseconds(10).Ticks);
+            (_sampleFormat, _bytesPerSample) = DetectSampleFormat(_mixFormatPointer, _mixFormat);
+            _channelCount = _mixFormat.nChannels;
+            _bands = new BandAnalyzer((int)_mixFormat.nSamplesPerSec);
 
         Marshal.ThrowExceptionForHR(
             _audioClient.Initialize(
@@ -1021,14 +1027,29 @@ internal sealed class WasapiLoopbackCapture : IDisposable
                 _mixFormatPointer,
                 IntPtr.Zero));
 
-        var captureClientGuid = IidIAudioCaptureClient;
-        Marshal.ThrowExceptionForHR(
-            _audioClient.GetService(ref captureClientGuid, out var captureClientObject));
+            Marshal.ThrowExceptionForHR(
+                _audioClient.Initialize(
+                    AudioClientShareMode.Shared,
+                    AudioClientStreamFlags.Loopback,
+                    bufferDuration,
+                    0,
+                    _mixFormatPointer,
+                    IntPtr.Zero));
 
-        _captureClient = (IAudioCaptureClient)captureClientObject;
+            var captureClientGuid = IidIAudioCaptureClient;
+            Marshal.ThrowExceptionForHR(
+                _audioClient.GetService(ref captureClientGuid, out var captureClientObject));
 
-        Marshal.ThrowExceptionForHR(_audioClient.Start());
-        _isStarted = true;
+            _captureClient = (IAudioCaptureClient)captureClientObject;
+
+            Marshal.ThrowExceptionForHR(_audioClient.Start());
+            _isStarted = true;
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public AudioLevel ReadLevel()
