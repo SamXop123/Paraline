@@ -881,11 +881,12 @@ internal static class MediaSessionTracker
 
         var timeline = selected.GetTimelineProperties();
         double rawPosMs = timeline != null ? Math.Max(0, timeline.Position.TotalMilliseconds) : 0;
-        double startMs = timeline != null ? timeline.StartTime.TotalMilliseconds : 0;
-        double endMs = timeline != null ? timeline.EndTime.TotalMilliseconds : 0;
+        double startMs = timeline != null ? Math.Max(0, timeline.StartTime.TotalMilliseconds) : 0;
+        double endMs = timeline != null ? Math.Max(0, timeline.EndTime.TotalMilliseconds) : 0;
+        double relativePosMs = startMs > 0 && rawPosMs >= startMs ? rawPosMs - startMs : rawPosMs;
         double durationMs = endMs > startMs ? Math.Max(0, endMs - startMs) : Math.Max(0, endMs);
 
-        long effectivePosMs = (long)Math.Round(rawPosMs);
+        long effectivePosMs = (long)Math.Round(relativePosMs);
         if (timeline != null && status == "playing" && timeline.LastUpdatedTime.Year >= 2020)
         {
             double sinceUpdateMs = (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalMilliseconds;
@@ -989,14 +990,13 @@ internal sealed class WasapiLoopbackCapture : IDisposable
 
     public WasapiLoopbackCapture()
     {
-        // MMDevice gives us the current default speaker/device on Windows.
-        var enumeratorType = Type.GetTypeFromCLSID(ClsidMmDeviceEnumerator)
-            ?? throw new InvalidOperationException("Could not create the Windows audio device enumerator.");
+        try
+        {
+            // MMDevice gives us the current default speaker/device on Windows.
+            var enumeratorType = Type.GetTypeFromCLSID(ClsidMmDeviceEnumerator)
+                ?? throw new InvalidOperationException("Could not create the Windows audio device enumerator.");
 
-        _deviceEnumerator = (IMMDeviceEnumerator)Activator.CreateInstance(enumeratorType)!;
-
-        Marshal.ThrowExceptionForHR(
-            _deviceEnumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out _device));
+            _deviceEnumerator = (IMMDeviceEnumerator)Activator.CreateInstance(enumeratorType)!;
 
             Marshal.ThrowExceptionForHR(
                 _deviceEnumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out _device));
@@ -1018,14 +1018,8 @@ internal sealed class WasapiLoopbackCapture : IDisposable
             _channelCount = _mixFormat.nChannels;
             _bands = new BandAnalyzer((int)_mixFormat.nSamplesPerSec);
 
-        Marshal.ThrowExceptionForHR(
-            _audioClient.Initialize(
-                AudioClientShareMode.Shared,
-                AudioClientStreamFlags.Loopback,
-                bufferDuration,
-                0,
-                _mixFormatPointer,
-                IntPtr.Zero));
+            Marshal.ThrowExceptionForHR(_audioClient.GetDevicePeriod(out var defaultPeriod, out var minimumPeriod));
+            var bufferDuration = Math.Max(minimumPeriod, TimeSpan.FromMilliseconds(10).Ticks);
 
             Marshal.ThrowExceptionForHR(
                 _audioClient.Initialize(
@@ -1079,12 +1073,10 @@ internal sealed class WasapiLoopbackCapture : IDisposable
 
             try
             {
-                var packetSampleCount = checked((int)framesRead * _channelCount);
-
                 if ((flags & AudioClientBufferFlags.Silent) != 0)
                 {
-                    sampleCount += packetSampleCount;
-                    _bands.PushSilence((int)framesRead);
+                    // Treat WASAPI silent packets like no active audio so both RMS and bands
+                    // decay smoothly by 0.92 without running an FFT on zero frames.
                     continue;
                 }
 
@@ -1195,6 +1187,11 @@ internal sealed class WasapiLoopbackCapture : IDisposable
 
     private static double ClampAudioSample(double value)
     {
+        if (!double.IsFinite(value))
+        {
+            return 0;
+        }
+
         if (value > 1)
         {
             return 1;
@@ -1273,23 +1270,46 @@ internal sealed class WasapiLoopbackCapture : IDisposable
         throw new NotSupportedException($"Unsupported extensible sub-format: {extensible.SubFormat}.");
     }
 
+    private static void SafeReleaseCom(object? comObj)
+    {
+        if (comObj != null && Marshal.IsComObject(comObj))
+        {
+            try
+            {
+                Marshal.ReleaseComObject(comObj);
+            }
+            catch
+            {
+                // Ignore COM teardown errors during disconnect or exit.
+            }
+        }
+    }
+
     public void Dispose()
     {
-        if (_isStarted)
+        if (_isStarted && _audioClient != null)
         {
-            _audioClient.Stop();
+            try
+            {
+                _audioClient.Stop();
+            }
+            catch
+            {
+                // Endpoint may already be invalidated on disconnect.
+            }
             _isStarted = false;
         }
 
         if (_mixFormatPointer != IntPtr.Zero)
         {
             Marshal.FreeCoTaskMem(_mixFormatPointer);
+            _mixFormatPointer = IntPtr.Zero;
         }
 
-        Marshal.ReleaseComObject(_captureClient);
-        Marshal.ReleaseComObject(_audioClient);
-        Marshal.ReleaseComObject(_device);
-        Marshal.ReleaseComObject(_deviceEnumerator);
+        SafeReleaseCom(_captureClient);
+        SafeReleaseCom(_audioClient);
+        SafeReleaseCom(_device);
+        SafeReleaseCom(_deviceEnumerator);
     }
 }
 
@@ -1656,7 +1676,7 @@ internal interface IAudioCaptureClient
 
 internal static class WallpaperColorExtractor
 {
-    private static string? _lastWallpaperPath = null;
+    private static string? _lastWallpaperKey = null;
     private static List<string>? _lastColors = null;
 
     public static List<string>? GetWallpaperColors()
@@ -1670,7 +1690,9 @@ internal static class WallpaperColorExtractor
                 return null;
             }
 
-            if (wallpaperPath == _lastWallpaperPath && _lastColors != null)
+            var fileInfo = new FileInfo(wallpaperPath);
+            string cacheKey = $"{wallpaperPath}|{fileInfo.LastWriteTimeUtc.Ticks}|{fileInfo.Length}";
+            if (cacheKey == _lastWallpaperKey && _lastColors != null)
             {
                 return _lastColors;
             }
@@ -1678,7 +1700,7 @@ internal static class WallpaperColorExtractor
             var colors = ExtractColors(wallpaperPath);
             if (colors != null && colors.Count == 3)
             {
-                _lastWallpaperPath = wallpaperPath;
+                _lastWallpaperKey = cacheKey;
                 _lastColors = colors;
                 return colors;
             }
