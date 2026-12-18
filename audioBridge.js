@@ -2,6 +2,7 @@ const { app } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const { StringDecoder } = require("string_decoder");
 
 const LEVEL_BAND_KEYS = ["bass", "mids", "highs"];
 
@@ -217,29 +218,41 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
       return;
     }
 
+    if (helperProcess) {
+      try {
+        helperProcess.kill();
+      } catch {
+        // Ignore teardown errors on stale process.
+      }
+      helperProcess = null;
+    }
+
     isStopping = false;
     helperReady = false;
     stdoutBuffer = "";
     overflowCount = 0;
 
-    helperProcess = spawn(helperBinary, [], {
+    const proc = spawn(helperBinary, [], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"]
     });
+    helperProcess = proc;
+    const stdoutDecoder = new StringDecoder("utf8");
 
     resetAllCommandChannels();
-    if (helperProcess.stdin && typeof helperProcess.stdin.on === "function") {
-      const processStdin = helperProcess.stdin;
+    if (proc.stdin && typeof proc.stdin.on === "function") {
+      const processStdin = proc.stdin;
       processStdin.on("error", () => {
-        if (helperProcess && helperProcess.stdin === processStdin) {
+        if (helperProcess === proc && proc.stdin === processStdin) {
           resetAllCommandChannels();
         }
       });
     }
     syncAllCommandChannels();
 
-    helperProcess.stdout.on("data", (chunk) => {
-      stdoutBuffer += chunk.toString();
+    proc.stdout.on("data", (chunk) => {
+      if (helperProcess !== proc) return;
+      stdoutBuffer += Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk);
 
       if (stdoutBuffer.length > MAX_STDOUT_BUFFER_BYTES) {
         stdoutBuffer = "";
@@ -318,7 +331,8 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
       }
     });
 
-    helperProcess.stderr.on("data", (chunk) => {
+    proc.stderr.on("data", (chunk) => {
+      if (helperProcess !== proc) return;
       const errorMessage = chunk.toString().trim();
       console.error(errorMessage);
 
@@ -341,15 +355,24 @@ function createAudioBridge(sendLevel, onStatusChange = () => {}, sendColors = ()
       });
     });
 
-    helperProcess.on("error", (err) => {
+    proc.on("error", (err) => {
+      if (helperProcess !== proc) return;
+      helperProcess = null;
       console.error("Failed to spawn audio helper process:", err);
       updateStatus({
         mode: "helper-error",
         reason: `Failed to spawn audio helper: ${err.message}`
       });
+      if (!isStopping) {
+        scheduleRetry(INITIAL_RETRY_DELAY);
+      }
     });
 
-    helperProcess.on("exit", (code) => {
+    proc.on("exit", (code) => {
+      stdoutDecoder.end();
+      if (helperProcess !== proc) {
+        return;
+      }
       helperProcess = null;
 
       if (isStopping) {
