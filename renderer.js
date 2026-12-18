@@ -1429,11 +1429,15 @@ function renderFrame(now) {
   if (!visualizerState.paused) {
     time += deltaMs * 0.001;
 
-    const isFlowBorderSecondary = isDualThemeActive && dual.secondaryTheme === "flowBorder";
-    const flowLevel = isFlowBorderSecondary ? secondarySmoothedLevel : primarySmoothedLevel;
-    const flowSpeedProfile = getFlowSpeedProfile(getFlowBorderSettings());
-    const flowSpeed = flowSpeedProfile.base + flowLevel * flowSpeedProfile.boost;
-    flowTravelDistance += deltaMs * 0.001 * flowSpeed;
+    const isFlowBorderActive = activeMainTheme === "flowBorder" ||
+      (isDualThemeActive && dual.secondaryTheme === "flowBorder");
+    if (isFlowBorderActive) {
+      const isFlowBorderSecondary = isDualThemeActive && dual.secondaryTheme === "flowBorder";
+      const flowLevel = isFlowBorderSecondary ? secondarySmoothedLevel : primarySmoothedLevel;
+      const flowSpeedProfile = getFlowSpeedProfile(getFlowBorderSettings());
+      const flowSpeed = flowSpeedProfile.base + flowLevel * flowSpeedProfile.boost;
+      flowTravelDistance += deltaMs * 0.001 * flowSpeed;
+    }
   }
 
   updateAudioLevel(now);
@@ -1441,7 +1445,7 @@ function renderFrame(now) {
 
   const isAdaptiveColorMode = visualizerState.colorMode === "adaptive" || visualizerState.colorMode === "wallpaper";
   const adaptivePaletteChanged = stepAdaptivePalette();
-  if (isAdaptiveColorMode) {
+  if (isAdaptiveColorMode && adaptivePaletteChanged) {
     // The palette moved this frame; resolved colors must be rebuilt.
     invalidateResolvedSettings();
   }
@@ -1759,16 +1763,6 @@ function cleanupResources() {
 
 // Clear all resources on window unload
 window.addEventListener('beforeunload', cleanupResources);
-
-// Also cleanup on visibility change to hidden (when user switches tabs)
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    // Optional: pause heavy operations when tab is hidden
-    console.log("[Renderer] Tab hidden, pausing operations");
-  } else {
-    console.log("[Renderer] Tab visible, resuming operations");
-  }
-});
 
 createDebugPanel();
 refreshBridgeStatus();
@@ -2924,7 +2918,7 @@ function getContextMenuStructure() {
   const currentTheme = visualizerState.selectedTheme;
   const isPaused = visualizerState.paused;
   const isHidden = visualizerState.hidden;
-  const version = visualizerState.version || '2.6.0';
+  const version = visualizerState.version || '2.7.0';
   const helperConnected = visualizerState.helperConnected || (latestSource === 'helper');
 
   const structure = [
