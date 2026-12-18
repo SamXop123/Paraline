@@ -104,66 +104,101 @@ internal static class Program
                         highs = Math.Round(level.Highs, 5)
                     });
 
-                WriteStdoutLine(payload);
+                    WriteStdoutLine(payload);
 
-                bool wallpaperPollingEnabled = WallpaperPollingControl.Enabled;
-                if (!wallpaperPollingEnabled)
-                {
-                    lastWallpaperCheck = DateTime.MinValue;
-                }
-                // Check immediately when enabled, then every 5 seconds while enabled.
-                else if (!wasWallpaperPollingEnabled || (DateTime.Now - lastWallpaperCheck).TotalSeconds >= 5)
-                {
-                    lastWallpaperCheck = DateTime.Now;
-                    var colors = WallpaperColorExtractor.GetWallpaperColors();
-                    if (colors != null && WallpaperPollingControl.Enabled)
+                    bool wallpaperPollingEnabled = WallpaperPollingControl.Enabled;
+                    if (!wallpaperPollingEnabled)
                     {
-                        var colorsPayload = JsonSerializer.Serialize(new
+                        lastWallpaperCheck = DateTime.MinValue;
+                    }
+                    // Check immediately when enabled, then every 5 seconds off the audio thread.
+                    else if (!wasWallpaperPollingEnabled || (DateTime.Now - lastWallpaperCheck).TotalSeconds >= 5)
+                    {
+                        if (Interlocked.CompareExchange(ref _wallpaperScanInFlight, 1, 0) == 0)
                         {
-                            type = "colors",
-                            value = colors
-                        });
-                        WriteStdoutLine(colorsPayload);
+                            lastWallpaperCheck = DateTime.Now;
+                            _ = Task.Run(() =>
+                            {
+                                try
+                                {
+                                    var colors = WallpaperColorExtractor.GetWallpaperColors();
+                                    if (colors != null && WallpaperPollingControl.Enabled)
+                                    {
+                                        var colorsPayload = JsonSerializer.Serialize(new
+                                        {
+                                            type = "colors",
+                                            value = colors
+                                        });
+                                        WriteStdoutLine(colorsPayload);
+                                    }
+                                }
+                                finally
+                                {
+                                    Volatile.Write(ref _wallpaperScanInFlight, 0);
+                                }
+                            });
+                        }
+                    }
+                    wasWallpaperPollingEnabled = wallpaperPollingEnabled;
+
+                    // Pace against a fixed 60 Hz schedule so small sleep overshoots do
+                    // not accumulate. If we fall far behind, resync instead of bursting.
+                    nextFrameMs += FrameIntervalMs;
+                    var remainingMs = nextFrameMs - clock.Elapsed.TotalMilliseconds;
+                    if (remainingMs >= 1)
+                    {
+                        Thread.Sleep((int)remainingMs);
+                    }
+                    else if (remainingMs < -FrameIntervalMs * 4)
+                    {
+                        nextFrameMs = clock.Elapsed.TotalMilliseconds;
                     }
                 }
-                wasWallpaperPollingEnabled = wallpaperPollingEnabled;
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[AudioBridge] Capture encountered an exception: {ex.Message}. Re-initializing stream...");
 
-                // Pace against a fixed 60 Hz schedule so small sleep overshoots do
-                // not accumulate. If we fall far behind (e.g. a slow wallpaper
-                // scan), resync instead of bursting to catch up.
-                nextFrameMs += FrameIntervalMs;
-                var remainingMs = nextFrameMs - clock.Elapsed.TotalMilliseconds;
-                if (remainingMs >= 1)
-                {
-                    Thread.Sleep((int)remainingMs);
-                }
-                else if (remainingMs < -FrameIntervalMs * 4)
-                {
+                    if (capture != null)
+                    {
+                        try
+                        {
+                            capture.Dispose();
+                        }
+                        catch
+                        {
+                            // Ignore disposal errors of invalidated streams
+                        }
+                        capture = null;
+                    }
+
+                    Thread.Sleep(1000);
                     nextFrameMs = clock.Elapsed.TotalMilliseconds;
                 }
             }
-            catch (Exception ex)
+        }
+        finally
+        {
+            if (capture != null)
             {
-                // Log the exception to stderr for diagnostics
-                Console.Error.WriteLine($"[AudioBridge] Capture encountered an exception: {ex.Message}. Re-initializing stream...");
-
-                // Dispose of the stale capture client cleanly
-                if (capture != null)
+                try
                 {
-                    try
-                    {
-                        capture.Dispose();
-                    }
-                    catch
-                    {
-                        // Ignore disposal errors of invalidated streams
-                    }
-                    capture = null;
+                    capture.Dispose();
                 }
-
-                // Wait 1 second before attempting to bind to the new default audio endpoint
-                Thread.Sleep(1000);
-                nextFrameMs = clock.Elapsed.TotalMilliseconds;
+                catch
+                {
+                    // Ignore cleanup errors on exit.
+                }
+            }
+            if (timerPeriodSet)
+            {
+                try
+                {
+                    timeEndPeriod(1);
+                }
+                catch
+                {
+                    // Ignore cleanup errors.
+                }
             }
         }
     }
