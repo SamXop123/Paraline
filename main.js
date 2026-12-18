@@ -455,11 +455,6 @@ if (!singleInstanceLock) {
 }
 
 const THEME_LABELS = {
-  polaris: "Polaris",
-  frostbite: "Frostbite",
-  eventHorizon: "Event Horizon",
-  liquidChrome: "Liquid Chrome",
-  bioluminescence: "Bioluminescence",
   ambientWave: "Ambient Wave",
   reactiveBorder: "Reactive Border",
   flowBorder: "Flow Border",
@@ -473,6 +468,11 @@ const THEME_LABELS = {
   auroraDrift: "Aurora Drift",
   crimsonDusk: "Crimson Dusk",
   synthwaveHorizon: "Synthwave Horizon",
+  polaris: "Polaris",
+  frostbite: "Frostbite",
+  eventHorizon: "Event Horizon",
+  liquidChrome: "Liquid Chrome",
+  bioluminescence: "Bioluminescence",
   patronusMist: "Patronus Mist",
   bloodlines: "Bloodlines"
 };
@@ -1649,7 +1649,7 @@ function reloadVisualizer() {
 }
 
 function cycleTheme() {
-  const themes = ["polaris", "frostbite", "eventHorizon", "ambientWave", "auroraDrift", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "crimsonDusk", "synthwaveHorizon", "patronusMist", "bloodlines", "liquidChrome", "bioluminescence"];
+  const themes = ["ambientWave", "auroraDrift", "reactiveBorder", "flowBorder", "sideBars", "flatRipples", "dotParticles", "rippleFlow", "snowBubbleParticles", "edgeCrystals", "sideBraids", "crimsonDusk", "synthwaveHorizon", "polaris", "frostbite", "eventHorizon", "liquidChrome", "bioluminescence", "patronusMist", "bloodlines"];
   const currentTheme = visualizerSettings.selectedTheme;
   const currentIndex = themes.indexOf(currentTheme);
   const nextIndex = (currentIndex + 1) % themes.length;
@@ -2200,9 +2200,6 @@ function createTrayIcon() {
 
 function buildMainThemeMenuItems() {
   const themeOptions = [
-    { value: "polaris", label: "Polaris" },
-    { value: "frostbite", label: "Frostbite" },
-    { value: "eventHorizon", label: "Event Horizon" },
     { value: "ambientWave", label: "Ambient Wave" },
     { value: "auroraDrift", label: "Aurora Drift" },
     { value: "reactiveBorder", label: "Reactive Border" },
@@ -2216,10 +2213,13 @@ function buildMainThemeMenuItems() {
     { value: "sideBraids", label: "Side Braids" },
     { value: "crimsonDusk", label: "Crimson Dusk" },
     { value: "synthwaveHorizon", label: "Synthwave Horizon" },
-    { value: "patronusMist", label: "Patronus Mist" },
-    { value: "bloodlines", label: "Bloodlines" },
+    { value: "polaris", label: "Polaris" },
+    { value: "frostbite", label: "Frostbite" },
+    { value: "eventHorizon", label: "Event Horizon" },
     { value: "liquidChrome", label: "Liquid Chrome" },
-    { value: "bioluminescence", label: "Bioluminescence" }
+    { value: "bioluminescence", label: "Bioluminescence" },
+    { value: "patronusMist", label: "Patronus Mist" },
+    { value: "bloodlines", label: "Bloodlines" }
   ];
 
   return themeOptions.map((themeOption) => ({

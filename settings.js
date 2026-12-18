@@ -23,21 +23,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // THEME SCHEMA & DYNAMIC UI GENERATION
     // ----------------------------------------
     const THEMES_SCHEMA = {
-        polaris: {
-            colorStyle: { label: "Color Temperature", options: ["polar", "glacial", "twilight", "custom"] },
-            intensity: { label: "Ambient Intensity", options: ["low", "medium", "high", "custom"] },
-            density: { label: "Mist Density", options: ["low", "medium", "high", "custom"] },
-            motionStyle: { label: "Movement Speed", options: ["calm", "balanced", "energetic", "custom"] },
-            frostParticles: { label: "Frost Particles", options: ["off", "subtle", "medium", "rich"] }
-        },
-        frostbite: {
-            colorStyle: { label: "Ice Tint", options: ["glacier", "silver", "midnight", "custom"] },
-            density: { label: "Frost Density", options: ["low", "medium", "high", "custom"] },
-            expansion: { label: "Expansion Intensity", options: ["subtle", "balanced", "bold"] },
-            reach: { label: "Maximum Inward Reach", options: ["subtle", "medium", "deep"] },
-            glowStrength: { label: "Ice Glow", options: ["soft", "medium", "strong", "custom"] },
-            sensitivity: { label: "Audio Sensitivity", options: ["low", "medium", "high", "custom"] }
-        },
         ambientWave: {
             tone: { label: "Tone", options: ["blue", "purple", "warm", "custom"] },
             sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
@@ -130,12 +115,27 @@ document.addEventListener('DOMContentLoaded', () => {
             sunPulse: { label: "Sun Pulse", options: ["on", "off"] },
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
         },
-        bioluminescence: {
-            colorStyle: { label: "Color Style", options: ["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"] },
-            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both", "sides"] },
-            density: { label: "Veil Density", options: ["low", "medium", "high", "custom"] },
-            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+        polaris: {
+            colorStyle: { label: "Color Temperature", options: ["polar", "glacial", "twilight", "custom"] },
+            intensity: { label: "Ambient Intensity", options: ["low", "medium", "high", "custom"] },
+            density: { label: "Mist Density", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Movement Speed", options: ["calm", "balanced", "energetic", "custom"] },
+            frostParticles: { label: "Frost Particles", options: ["off", "subtle", "medium", "rich"] }
+        },
+        frostbite: {
+            colorStyle: { label: "Ice Tint", options: ["glacier", "silver", "midnight", "custom"] },
+            density: { label: "Frost Density", options: ["low", "medium", "high", "custom"] },
+            expansion: { label: "Expansion Intensity", options: ["subtle", "balanced", "bold"] },
+            reach: { label: "Maximum Inward Reach", options: ["subtle", "medium", "deep"] },
+            glowStrength: { label: "Ice Glow", options: ["soft", "medium", "strong", "custom"] },
+            sensitivity: { label: "Audio Sensitivity", options: ["low", "medium", "high", "custom"] }
+        },
+        eventHorizon: {
+            colorStyle: { label: "Color Style", options: ["gargantua", "singularity", "crimsonNova", "monolith", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both"] },
+            horizonScale: { label: "Horizon Scale", options: ["subtle", "medium", "grand"] },
             sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+            motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
         },
         liquidChrome: {
@@ -147,12 +147,12 @@ document.addEventListener('DOMContentLoaded', () => {
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] },
             bodyOpacity: { label: "Body Opacity", options: ["clear", "soft", "medium", "solid", "custom"] }
         },
-        eventHorizon: {
-            colorStyle: { label: "Color Style", options: ["gargantua", "singularity", "crimsonNova", "monolith", "custom"] },
-            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both"] },
-            horizonScale: { label: "Horizon Scale", options: ["subtle", "medium", "grand"] },
-            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
+        bioluminescence: {
+            colorStyle: { label: "Color Style", options: ["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"] },
+            edgeMode: { label: "Edge Mode", options: ["bottom", "top", "both", "sides"] },
+            density: { label: "Veil Density", options: ["low", "medium", "high", "custom"] },
             motionStyle: { label: "Motion Style", options: ["calm", "balanced", "energetic", "custom"] },
+            sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
             glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
         },
         patronusMist: {

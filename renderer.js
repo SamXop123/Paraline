@@ -1776,314 +1776,6 @@ rendererLoop.start();
 // --- macOS Glassmorphic Context Menu Integration ---
 
 const THEME_INFOS = {
-  polaris: {
-    label: "Polaris",
-    settingsHeader: "Polaris Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Color Temperature",
-        choices: [
-          { value: "polar", label: "Polar Night" },
-          { value: "glacial", label: "Glacial" },
-          { value: "twilight", label: "Twilight" }
-        ]
-      },
-      {
-        key: "intensity",
-        label: "Ambient Intensity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "density",
-        label: "Mist Density",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "motionStyle",
-        label: "Movement Speed",
-        choices: [
-          { value: "calm", label: "Calm" },
-          { value: "balanced", label: "Balanced" },
-          { value: "energetic", label: "Energetic" }
-        ]
-      },
-      {
-        key: "frostParticles",
-        label: "Frost Particles",
-        iconKey: "barCount",
-        choices: [
-          { value: "off", label: "Off" },
-          { value: "subtle", label: "Subtle" },
-          { value: "medium", label: "Medium" },
-          { value: "rich", label: "Rich" }
-        ]
-      }
-    ]
-  },
-  frostbite: {
-    label: "Frostbite",
-    settingsHeader: "Frostbite Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Ice Tint",
-        choices: [
-          { value: "glacier", label: "Glacier" },
-          { value: "silver", label: "Silver" },
-          { value: "midnight", label: "Midnight" }
-        ]
-      },
-      {
-        key: "density",
-        label: "Frost Density",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "expansion",
-        label: "Expansion Intensity",
-        choices: [
-          { value: "subtle", label: "Subtle" },
-          { value: "balanced", label: "Balanced" },
-          { value: "bold", label: "Bold" }
-        ]
-      },
-      {
-        key: "reach",
-        label: "Maximum Inward Reach",
-        choices: [
-          { value: "subtle", label: "Subtle" },
-          { value: "medium", label: "Medium" },
-          { value: "deep", label: "Deep" }
-        ]
-      },
-      {
-        key: "glowStrength",
-        label: "Ice Glow",
-        choices: [
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "strong", label: "Strong" }
-        ]
-      },
-      {
-        key: "sensitivity",
-        label: "Audio Sensitivity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      }
-    ]
-  },
-  eventHorizon: {
-    label: "Event Horizon",
-    settingsHeader: "Event Horizon Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Color Style",
-        choices: [
-          { value: "gargantua", label: "Gargantua" },
-          { value: "singularity", label: "Singularity" },
-          { value: "crimsonNova", label: "Crimson Nova" },
-          { value: "monolith", label: "Monolith" }
-        ]
-      },
-      {
-        key: "edgeMode",
-        label: "Edge Mode",
-        choices: [
-          { value: "bottom", label: "Bottom" },
-          { value: "top", label: "Top" },
-          { value: "both", label: "Top & Bottom" }
-        ]
-      },
-      {
-        key: "horizonScale",
-        label: "Horizon Scale",
-        choices: [
-          { value: "subtle", label: "Subtle" },
-          { value: "medium", label: "Medium" },
-          { value: "grand", label: "Grand" }
-        ]
-      },
-      {
-        key: "sensitivity",
-        label: "Sensitivity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "motionStyle",
-        label: "Motion Style",
-        choices: [
-          { value: "calm", label: "Calm" },
-          { value: "balanced", label: "Balanced" },
-          { value: "energetic", label: "Energetic" }
-        ]
-      },
-      {
-        key: "glowStrength",
-        label: "Glow Strength",
-        choices: [
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "strong", label: "Strong" }
-        ]
-      }
-    ]
-  },
-  liquidChrome: {
-    label: "Liquid Chrome",
-    settingsHeader: "Liquid Chrome Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Color Style",
-        choices: [
-          { value: "iridescent", label: "Iridescent" },
-          { value: "mercury", label: "Mercury" },
-          { value: "obsidianChrome", label: "Obsidian Chrome" },
-          { value: "roseTitanium", label: "Rose Titanium" }
-        ]
-      },
-      {
-        key: "edgeMode",
-        label: "Edge Mode",
-        choices: [
-          { value: "bottom", label: "Bottom" },
-          { value: "top", label: "Top" },
-          { value: "both", label: "Top & Bottom" },
-          { value: "sides", label: "Sides" }
-        ]
-      },
-      {
-        key: "borderThickness",
-        label: "Border Thickness",
-        choices: [
-          { value: "thin", label: "Thin" },
-          { value: "medium", label: "Medium" },
-          { value: "thick", label: "Thick" }
-        ]
-      },
-      {
-        key: "motionStyle",
-        label: "Motion Style",
-        choices: [
-          { value: "calm", label: "Calm" },
-          { value: "balanced", label: "Balanced" },
-          { value: "energetic", label: "Energetic" }
-        ]
-      },
-      {
-        key: "sensitivity",
-        label: "Sensitivity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "glowStrength",
-        label: "Glow Strength",
-        choices: [
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "strong", label: "Strong" }
-        ]
-      },
-      {
-        key: "bodyOpacity",
-        label: "Body Opacity",
-        choices: [
-          { value: "clear", label: "Clear" },
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "solid", label: "Solid" }
-        ]
-      }
-    ]
-  },
-  bioluminescence: {
-    label: "Bioluminescence",
-    settingsHeader: "Bioluminescence Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Color Style",
-        choices: [
-          { value: "abyssal", label: "Abyssal" },
-          { value: "seafoam", label: "Seafoam" },
-          { value: "coralViolet", label: "Coral Violet" },
-          { value: "moonJelly", label: "Moon Jelly" }
-        ]
-      },
-      {
-        key: "edgeMode",
-        label: "Edge Mode",
-        choices: [
-          { value: "bottom", label: "Bottom" },
-          { value: "top", label: "Top" },
-          { value: "both", label: "Top & Bottom" },
-          { value: "sides", label: "Sides" }
-        ]
-      },
-      {
-        key: "density",
-        label: "Veil Density",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "motionStyle",
-        label: "Motion Style",
-        choices: [
-          { value: "calm", label: "Calm" },
-          { value: "balanced", label: "Balanced" },
-          { value: "energetic", label: "Energetic" }
-        ]
-      },
-      {
-        key: "sensitivity",
-        label: "Sensitivity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "glowStrength",
-        label: "Glow Strength",
-        choices: [
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "strong", label: "Strong" }
-        ]
-      }
-    ]
-  },
   ambientWave: {
     label: "Ambient Wave",
     settingsHeader: "Ambient Wave Settings",
@@ -2253,129 +1945,6 @@ const THEME_INFOS = {
         choices: [
           { value: "on", label: "On" },
           { value: "off", label: "Off" }
-        ]
-      },
-      {
-        key: "glowStrength",
-        label: "Glow Strength",
-        choices: [
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "strong", label: "Strong" }
-        ]
-      }
-    ]
-  },
-  patronusMist: {
-    label: "Patronus Mist",
-    settingsHeader: "Patronus Mist Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Color Style",
-        choices: [
-          { value: "silver", label: "Silver" },
-          { value: "iceBlue", label: "Ice Blue" },
-          { value: "moonlight", label: "Moonlight" },
-          { value: "twilight", label: "Twilight" }
-        ]
-      },
-      {
-        key: "edgeMode",
-        label: "Edge Mode",
-        choices: [
-          { value: "bottom", label: "Bottom" },
-          { value: "top", label: "Top" },
-          { value: "both", label: "Top & Bottom" },
-          { value: "sides", label: "Sides" }
-        ]
-      },
-      {
-        key: "density",
-        label: "Mist Density",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "sensitivity",
-        label: "Sensitivity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "motionStyle",
-        label: "Motion Style",
-        choices: [
-          { value: "calm", label: "Calm" },
-          { value: "balanced", label: "Balanced" },
-          { value: "energetic", label: "Energetic" }
-        ]
-      },
-      {
-        key: "glowStrength",
-        label: "Glow Strength",
-        choices: [
-          { value: "soft", label: "Soft" },
-          { value: "medium", label: "Medium" },
-          { value: "strong", label: "Strong" }
-        ]
-      }
-    ]
-  },
-  bloodlines: {
-    label: "Bloodlines",
-    settingsHeader: "Bloodlines Settings",
-    options: [
-      {
-        key: "colorStyle",
-        label: "Color Style",
-        choices: [
-          { value: "bloodline", label: "Bloodline" },
-          { value: "winterBlood", label: "Winter Blood" },
-          { value: "wildfire", label: "Wildfire" },
-          { value: "obsidianGold", label: "Obsidian Gold" }
-        ]
-      },
-      {
-        key: "edgeMode",
-        label: "Edge Mode",
-        choices: [
-          { value: "bottom", label: "Bottom" },
-          { value: "sides", label: "Sides" },
-          { value: "perimeter", label: "Perimeter" }
-        ]
-      },
-      {
-        key: "density",
-        label: "Channel Density",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
-        ]
-      },
-      {
-        key: "motionStyle",
-        label: "Motion Style",
-        choices: [
-          { value: "calm", label: "Calm" },
-          { value: "balanced", label: "Balanced" },
-          { value: "energetic", label: "Energetic" }
-        ]
-      },
-      {
-        key: "sensitivity",
-        label: "Sensitivity",
-        choices: [
-          { value: "low", label: "Low" },
-          { value: "medium", label: "Medium" },
-          { value: "high", label: "High" }
         ]
       },
       {
@@ -2875,6 +2444,437 @@ const THEME_INFOS = {
         choices: [
           { value: "topDown", label: "Top Down" },
           { value: "bottomUp", label: "Bottom Up" }
+        ]
+      },
+      {
+        key: "glowStrength",
+        label: "Glow Strength",
+        choices: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "strong", label: "Strong" }
+        ]
+      }
+    ]
+  },
+  polaris: {
+    label: "Polaris",
+    settingsHeader: "Polaris Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Color Temperature",
+        choices: [
+          { value: "polar", label: "Polar Night" },
+          { value: "glacial", label: "Glacial" },
+          { value: "twilight", label: "Twilight" }
+        ]
+      },
+      {
+        key: "intensity",
+        label: "Ambient Intensity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "density",
+        label: "Mist Density",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "motionStyle",
+        label: "Movement Speed",
+        choices: [
+          { value: "calm", label: "Calm" },
+          { value: "balanced", label: "Balanced" },
+          { value: "energetic", label: "Energetic" }
+        ]
+      },
+      {
+        key: "frostParticles",
+        label: "Frost Particles",
+        iconKey: "barCount",
+        choices: [
+          { value: "off", label: "Off" },
+          { value: "subtle", label: "Subtle" },
+          { value: "medium", label: "Medium" },
+          { value: "rich", label: "Rich" }
+        ]
+      }
+    ]
+  },
+  frostbite: {
+    label: "Frostbite",
+    settingsHeader: "Frostbite Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Ice Tint",
+        choices: [
+          { value: "glacier", label: "Glacier" },
+          { value: "silver", label: "Silver" },
+          { value: "midnight", label: "Midnight" }
+        ]
+      },
+      {
+        key: "density",
+        label: "Frost Density",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "expansion",
+        label: "Expansion Intensity",
+        choices: [
+          { value: "subtle", label: "Subtle" },
+          { value: "balanced", label: "Balanced" },
+          { value: "bold", label: "Bold" }
+        ]
+      },
+      {
+        key: "reach",
+        label: "Maximum Inward Reach",
+        choices: [
+          { value: "subtle", label: "Subtle" },
+          { value: "medium", label: "Medium" },
+          { value: "deep", label: "Deep" }
+        ]
+      },
+      {
+        key: "glowStrength",
+        label: "Ice Glow",
+        choices: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "strong", label: "Strong" }
+        ]
+      },
+      {
+        key: "sensitivity",
+        label: "Audio Sensitivity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      }
+    ]
+  },
+  eventHorizon: {
+    label: "Event Horizon",
+    settingsHeader: "Event Horizon Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Color Style",
+        choices: [
+          { value: "gargantua", label: "Gargantua" },
+          { value: "singularity", label: "Singularity" },
+          { value: "crimsonNova", label: "Crimson Nova" },
+          { value: "monolith", label: "Monolith" }
+        ]
+      },
+      {
+        key: "edgeMode",
+        label: "Edge Mode",
+        choices: [
+          { value: "bottom", label: "Bottom" },
+          { value: "top", label: "Top" },
+          { value: "both", label: "Top & Bottom" }
+        ]
+      },
+      {
+        key: "horizonScale",
+        label: "Horizon Scale",
+        choices: [
+          { value: "subtle", label: "Subtle" },
+          { value: "medium", label: "Medium" },
+          { value: "grand", label: "Grand" }
+        ]
+      },
+      {
+        key: "sensitivity",
+        label: "Sensitivity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "motionStyle",
+        label: "Motion Style",
+        choices: [
+          { value: "calm", label: "Calm" },
+          { value: "balanced", label: "Balanced" },
+          { value: "energetic", label: "Energetic" }
+        ]
+      },
+      {
+        key: "glowStrength",
+        label: "Glow Strength",
+        choices: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "strong", label: "Strong" }
+        ]
+      }
+    ]
+  },
+  liquidChrome: {
+    label: "Liquid Chrome",
+    settingsHeader: "Liquid Chrome Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Color Style",
+        choices: [
+          { value: "iridescent", label: "Iridescent" },
+          { value: "mercury", label: "Mercury" },
+          { value: "obsidianChrome", label: "Obsidian Chrome" },
+          { value: "roseTitanium", label: "Rose Titanium" }
+        ]
+      },
+      {
+        key: "edgeMode",
+        label: "Edge Mode",
+        choices: [
+          { value: "bottom", label: "Bottom" },
+          { value: "top", label: "Top" },
+          { value: "both", label: "Top & Bottom" },
+          { value: "sides", label: "Sides" }
+        ]
+      },
+      {
+        key: "borderThickness",
+        label: "Border Thickness",
+        choices: [
+          { value: "thin", label: "Thin" },
+          { value: "medium", label: "Medium" },
+          { value: "thick", label: "Thick" }
+        ]
+      },
+      {
+        key: "motionStyle",
+        label: "Motion Style",
+        choices: [
+          { value: "calm", label: "Calm" },
+          { value: "balanced", label: "Balanced" },
+          { value: "energetic", label: "Energetic" }
+        ]
+      },
+      {
+        key: "sensitivity",
+        label: "Sensitivity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "glowStrength",
+        label: "Glow Strength",
+        choices: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "strong", label: "Strong" }
+        ]
+      },
+      {
+        key: "bodyOpacity",
+        label: "Body Opacity",
+        choices: [
+          { value: "clear", label: "Clear" },
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "solid", label: "Solid" }
+        ]
+      }
+    ]
+  },
+  bioluminescence: {
+    label: "Bioluminescence",
+    settingsHeader: "Bioluminescence Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Color Style",
+        choices: [
+          { value: "abyssal", label: "Abyssal" },
+          { value: "seafoam", label: "Seafoam" },
+          { value: "coralViolet", label: "Coral Violet" },
+          { value: "moonJelly", label: "Moon Jelly" }
+        ]
+      },
+      {
+        key: "edgeMode",
+        label: "Edge Mode",
+        choices: [
+          { value: "bottom", label: "Bottom" },
+          { value: "top", label: "Top" },
+          { value: "both", label: "Top & Bottom" },
+          { value: "sides", label: "Sides" }
+        ]
+      },
+      {
+        key: "density",
+        label: "Veil Density",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "motionStyle",
+        label: "Motion Style",
+        choices: [
+          { value: "calm", label: "Calm" },
+          { value: "balanced", label: "Balanced" },
+          { value: "energetic", label: "Energetic" }
+        ]
+      },
+      {
+        key: "sensitivity",
+        label: "Sensitivity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "glowStrength",
+        label: "Glow Strength",
+        choices: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "strong", label: "Strong" }
+        ]
+      }
+    ]
+  },
+  patronusMist: {
+    label: "Patronus Mist",
+    settingsHeader: "Patronus Mist Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Color Style",
+        choices: [
+          { value: "silver", label: "Silver" },
+          { value: "iceBlue", label: "Ice Blue" },
+          { value: "moonlight", label: "Moonlight" },
+          { value: "twilight", label: "Twilight" }
+        ]
+      },
+      {
+        key: "edgeMode",
+        label: "Edge Mode",
+        choices: [
+          { value: "bottom", label: "Bottom" },
+          { value: "top", label: "Top" },
+          { value: "both", label: "Top & Bottom" },
+          { value: "sides", label: "Sides" }
+        ]
+      },
+      {
+        key: "density",
+        label: "Mist Density",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "sensitivity",
+        label: "Sensitivity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "motionStyle",
+        label: "Motion Style",
+        choices: [
+          { value: "calm", label: "Calm" },
+          { value: "balanced", label: "Balanced" },
+          { value: "energetic", label: "Energetic" }
+        ]
+      },
+      {
+        key: "glowStrength",
+        label: "Glow Strength",
+        choices: [
+          { value: "soft", label: "Soft" },
+          { value: "medium", label: "Medium" },
+          { value: "strong", label: "Strong" }
+        ]
+      }
+    ]
+  },
+  bloodlines: {
+    label: "Bloodlines",
+    settingsHeader: "Bloodlines Settings",
+    options: [
+      {
+        key: "colorStyle",
+        label: "Color Style",
+        choices: [
+          { value: "bloodline", label: "Bloodline" },
+          { value: "winterBlood", label: "Winter Blood" },
+          { value: "wildfire", label: "Wildfire" },
+          { value: "obsidianGold", label: "Obsidian Gold" }
+        ]
+      },
+      {
+        key: "edgeMode",
+        label: "Edge Mode",
+        choices: [
+          { value: "bottom", label: "Bottom" },
+          { value: "sides", label: "Sides" },
+          { value: "perimeter", label: "Perimeter" }
+        ]
+      },
+      {
+        key: "density",
+        label: "Channel Density",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
+        ]
+      },
+      {
+        key: "motionStyle",
+        label: "Motion Style",
+        choices: [
+          { value: "calm", label: "Calm" },
+          { value: "balanced", label: "Balanced" },
+          { value: "energetic", label: "Energetic" }
+        ]
+      },
+      {
+        key: "sensitivity",
+        label: "Sensitivity",
+        choices: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" }
         ]
       },
       {

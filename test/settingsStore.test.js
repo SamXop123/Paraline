@@ -1088,7 +1088,7 @@ test("settingsStore - polaris validates enums and clamps its sliders", () => {
   assert.deepStrictEqual(polaris({ customColors: "#0f172a" }).customColors, defaults);
 });
 
-test("settingsStore - polaris is listed first in every theme picker", () => {
+test("settingsStore - polaris and v3 themes are listed at the bottom in every theme picker", () => {
   const root = path.join(__dirname, "..");
   const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
@@ -1098,18 +1098,18 @@ test("settingsStore - polaris is listed first in every theme picker", () => {
     const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
     assert.ok(select, id);
     const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).filter((v) => v !== "none");
-    assert.strictEqual(values[0], "polaris", `${id} starts with ${values[0]}`);
+    assert.deepStrictEqual(values.slice(-7), ["polaris", "frostbite", "eventHorizon", "liquidChrome", "bioluminescence", "patronusMist", "bloodlines"], `${id} ends with ${values.slice(-7)}`);
     assert.strictEqual(values.filter((v) => v === "polaris").length, 1);
   }
 
   // Tray menu, theme cycling, labels, the renderer context menu, settings schema, onboarding.
   const main = read("main.js");
-  assert.match(main, /const themeOptions = \[\s*\{ value: "polaris", label: "Polaris" \}/);
-  assert.match(main, /const themes = \["polaris",/);
-  assert.match(main, /const THEME_LABELS = \{\s*polaris: "Polaris"/);
-  assert.match(read("renderer.js"), /const THEME_INFOS = \{\s*polaris: \{\s*label: "Polaris"/);
-  assert.match(read("settings.js"), /const THEMES_SCHEMA = \{\s*polaris: \{/);
-  assert.match(read("onboarding.js"), /const THEMES = \[\s*\{\s*id: "polaris"/);
+  assert.match(main, /const themeOptions = \[[\s\S]*?\{ value: "polaris", label: "Polaris" \}/);
+  assert.match(main, /const themes = \[[^\]]*"polaris",/);
+  assert.match(main, /const THEME_LABELS = \{[\s\S]*?polaris: "Polaris"/);
+  assert.match(read("renderer.js"), /const THEME_INFOS = \{[\s\S]*?polaris: \{\s*label: "Polaris"/);
+  assert.match(read("settings.js"), /const THEMES_SCHEMA = \{[\s\S]*?polaris: \{/);
+  assert.match(read("onboarding.js"), /const THEMES = \[[\s\S]*?\{\s*id: "polaris"/);
   assert.ok(fs.existsSync(path.join(root, "previews", "polaris-preview.svg")));
   assert.match(read("index.html"), /<script src="themes\/polaris\.js" defer><\/script>[\s\S]*rendererLoop\.js/);
 });
@@ -1146,10 +1146,10 @@ test("settingsStore - frostbite defaults, registration and placement after Polar
   for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
     const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
     const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).filter((v) => v !== "none");
-    assert.deepStrictEqual(values.slice(0, 2), ["polaris", "frostbite"], id);
+    assert.deepStrictEqual(values.slice(-7, -5), ["polaris", "frostbite"], id);
   }
   const main = read("main.js");
-  assert.match(main, /const themes = \["polaris", "frostbite", /);
+  assert.match(main, /const themes = \[[^\]]*"polaris", "frostbite", /);
   assert.match(main, /\{ value: "polaris", label: "Polaris" \},\s*\{ value: "frostbite", label: "Frostbite" \}/);
   assert.match(main, /frostbite: "Frostbite"/);
   assert.match(main, /selectedTheme === "frostbite"\) \{\s*return buildFrostbiteMenuItems\(\);/);
@@ -1226,10 +1226,10 @@ test("settingsStore - eventHorizon defaults, registration and placement after Fr
   for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
     const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
     const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).filter((v) => v !== "none");
-    assert.deepStrictEqual(values.slice(0, 3), ["polaris", "frostbite", "eventHorizon"], id);
+    assert.deepStrictEqual(values.slice(-7, -4), ["polaris", "frostbite", "eventHorizon"], id);
   }
   const main = read("main.js");
-  assert.match(main, /const themes = \["polaris", "frostbite", "eventHorizon", "ambientWave"/);
+  assert.match(main, /const themes = \[[^\]]*"polaris", "frostbite", "eventHorizon", "liquidChrome"/);
   assert.match(main, /\{ value: "frostbite", label: "Frostbite" \},\s*\{ value: "eventHorizon", label: "Event Horizon" \}/);
   assert.match(main, /eventHorizon: "Event Horizon"/);
   assert.match(main, /selectedTheme === "eventHorizon"\) \{\s*return buildEventHorizonMenuItems\(\);/);
@@ -1308,11 +1308,11 @@ test("settingsStore - liquidChrome defaults, registration and wiring", () => {
   for (const id of ["theme-selector", "secondary-theme-selector", "dayThemeSelect", "nightThemeSelect"]) {
     const select = new RegExp(`<select[^>]*id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);
     const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
-    assert.strictEqual(values.indexOf("liquidChrome"), values.indexOf("bloodlines") + 1, id);
+    assert.strictEqual(values.indexOf("liquidChrome"), values.indexOf("eventHorizon") + 1, id);
   }
   const main = read("main.js");
-  assert.match(main, /const themes = \[[^\]]*"bloodlines", "liquidChrome"/);
-  assert.match(main, /\{ value: "bloodlines", label: "Bloodlines" \},\s*\{ value: "liquidChrome", label: "Liquid Chrome" \}/);
+  assert.match(main, /const themes = \[[^\]]*"eventHorizon", "liquidChrome"/);
+  assert.match(main, /\{ value: "eventHorizon", label: "Event Horizon" \},\s*\{ value: "liquidChrome", label: "Liquid Chrome" \}/);
   assert.match(main, /liquidChrome: "Liquid Chrome"/);
   assert.match(main, /selectedTheme === "liquidChrome"\) \{\s*return buildLiquidChromeMenuItems\(\);/);
   assert.match(main, /function buildLiquidChromeMenuItems\(\)[\s\S]*?radioGroup\("Border Thickness", "borderThickness"[\s\S]*?radioGroup\("Body Opacity", "bodyOpacity"/);

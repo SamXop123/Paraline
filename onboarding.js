@@ -1,17 +1,5 @@
 const THEMES = [
   {
-    id: "polaris",
-    name: "Polaris",
-    preview: "previews/polaris-preview.svg",
-    description: "Drifting glacial mist and soft frozen light along the top of a quiet polar night."
-  },
-  {
-    id: "frostbite",
-    name: "Frostbite",
-    preview: "previews/frostbite-preview.svg",
-    description: "Feathery ice ferns freezing in from the corners and edges, flashing on every beat."
-  },
-  {
     id: "ambientWave",
     name: "Ambient Wave",
     preview: "previews/ambient-wave-preview.svg",
@@ -82,6 +70,18 @@ const THEMES = [
     name: "Crimson Dusk",
     preview: "previews/crimson-dusk-preview.svg",
     description: "Warm ember and crimson glow along screen edges, inspired by desert sunsets."
+  },
+  {
+    id: "polaris",
+    name: "Polaris",
+    preview: "previews/polaris-preview.svg",
+    description: "Drifting glacial mist and soft frozen light along the top of a quiet polar night."
+  },
+  {
+    id: "frostbite",
+    name: "Frostbite",
+    preview: "previews/frostbite-preview.svg",
+    description: "Feathery ice ferns freezing in from the corners and edges, flashing on every beat."
   }
 ];
 
