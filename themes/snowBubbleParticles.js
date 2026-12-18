@@ -135,12 +135,37 @@
   }
 
   function buildPaletteEntry(rgb) {
-    return {
+    const entry = {
       rgb,
       solid: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`,
       halo: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.55)`,
-      clear: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`
+      clear: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`,
+      sprite: null
     };
+
+    if (typeof document !== "undefined" && typeof document.createElement === "function") {
+      try {
+        const size = 64;
+        const half = size * 0.5;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const sctx = canvas.getContext("2d");
+        if (sctx) {
+          const grad = sctx.createRadialGradient(half, half, 0, half, half, half);
+          grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+          grad.addColorStop(0.35, entry.halo);
+          grad.addColorStop(1, entry.clear);
+          sctx.fillStyle = grad;
+          sctx.fillRect(0, 0, size, size);
+          entry.sprite = canvas;
+        }
+      } catch (_err) {
+        // Ignore offscreen sprite creation issues and fall back to per-flake gradients.
+      }
+    }
+
+    return entry;
   }
 
   // Custom colors (manual or adaptive/wallpaper) replace the preset when at least
@@ -379,15 +404,19 @@
     const entry = pickPaletteEntry(palette, flake.colorRoll);
 
     if (useGradients) {
-      const gradient = context.createRadialGradient(flake.x, flake.y, 0, flake.x, flake.y, radius);
-      gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
-      gradient.addColorStop(0.35, entry.halo);
-      gradient.addColorStop(1, entry.clear);
       context.globalAlpha = opacity;
-      context.fillStyle = gradient;
-      context.beginPath();
-      context.arc(flake.x, flake.y, radius, 0, Math.PI * 2);
-      context.fill();
+      if (entry.sprite && typeof context.drawImage === "function") {
+        context.drawImage(entry.sprite, flake.x - radius, flake.y - radius, radius * 2, radius * 2);
+      } else {
+        const gradient = context.createRadialGradient(flake.x, flake.y, 0, flake.x, flake.y, radius);
+        gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
+        gradient.addColorStop(0.35, entry.halo);
+        gradient.addColorStop(1, entry.clear);
+        context.fillStyle = gradient;
+        context.beginPath();
+        context.arc(flake.x, flake.y, radius, 0, Math.PI * 2);
+        context.fill();
+      }
       return;
     }
 
@@ -417,6 +446,9 @@
     } = options;
 
     if (settings && settings.suppressedEdges && settings.suppressedEdges.top) {
+      if (Number.isFinite(time)) {
+        lastTime = time;
+      }
       return;
     }
 
