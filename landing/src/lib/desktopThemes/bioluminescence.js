@@ -542,5 +542,270 @@ export function createBioluminescence() {
   // --- Drawing --------------------------------------------------------------
 
   // 1. Abyssal wash: deep indigo off the bezel, fading to clear.
-  return {};
+  function drawWash(context, edge, frame) {
+    const reach = edge.extent * 0.95;
+    const [x0, y0] = pointAt(edge, 0, 0);
+    const [x1, y1] = pointAt(edge, 0, reach);
+    const gradient = context.createLinearGradient(x0, y0, x1, y1);
+    const deep = frame.palette[2];
+    gradient.addColorStop(0, rgba(deep, 1));
+    gradient.addColorStop(0.4, rgba(deep, 0.5));
+    gradient.addColorStop(1, rgba(deep, 0));
+    context.fillStyle = gradient;
+    context.globalAlpha = frame.washAlpha;
+    context.beginPath();
+    const [ax, ay] = pointAt(edge, 0, 0);
+    const [bx, by] = pointAt(edge, edge.length, reach);
+    context.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    context.fill();
+  }
+
+  // 2a. Soft radial blooms inside each bell.
+  function drawBlooms(context, edge, pockets, frame) {
+    const [, mid, deep] = frame.palette;
+    for (const pocket of pockets) {
+      const center = pocket.rim + pocket.height * 0.35;
+      for (const pass of frame.budget.blooms) {
+        const radius = clamp(pocket.halfWidth * pass.radius, 4, edge.extent - center - 1);
+        const [x, y] = pointAt(edge, pocket.p, center);
+        const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
+        gradient.addColorStop(0, rgba(mix(mid, frame.palette[0], 0.25), 1));
+        gradient.addColorStop(0.45, rgba(mix(mid, deep, 0.4), 0.5));
+        gradient.addColorStop(1, rgba(deep, 0));
+        context.fillStyle = gradient;
+        context.globalAlpha = clamp(pass.alpha * frame.glow * (0.75 + 0.35 * pocket.breathe + 0.25 * frame.lift + 0.9 * pocket.surge), VEIL_ALPHA[0], VEIL_ALPHA[1]);
+        context.beginPath();
+        const [ax, ay] = pointAt(edge, pocket.p - radius, Math.max(0, center - radius));
+        const [bx, by] = pointAt(edge, pocket.p + radius, center + radius);
+        context.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+        context.fill();
+      }
+    }
+  }
+
+  function traceBell(context, edge, pocket, widthScale, heightScale, samples) {
+    for (let i = 0; i <= samples; i++) {
+      const z = -1 + (2 * i) / samples;
+      const shape = Math.pow(Math.max(0, 1 - z * z), 0.85);
+      const ripple = pocket.height * 0.08 * Math.sin(z * 4.5 + swayPhase * 0.8 + pocket.seed * 6) * (1 - z * z);
+      const tilt = pocket.height * 0.12 * z * Math.sin(swayPhase * 0.4 + pocket.seed * 9) * shape;
+      const d = pocket.rim + (pocket.height * shape + ripple + tilt) * heightScale;
+      const [x, y] = pointAt(edge, pocket.p + z * pocket.halfWidth * widthScale, d);
+      if (i === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+  }
+
+  // 2b. Membrane ribbons: the bell and (in richer modes) an inner bell.
+  function drawMembranes(context, edge, pockets, frame) {
+    const [core, mid, deep] = frame.palette;
+    const bells = frame.budget.innerBell ? [[1, 1, 1], [0.62, 0.6, 0.6]] : [[1, 1, 1]];
+    for (const pocket of pockets) {
+      for (const [widthScale, heightScale, strength] of bells) {
+        const [x0, y0] = pointAt(edge, pocket.p - pocket.halfWidth * widthScale, pocket.rim);
+        const [x1, y1] = pointAt(edge, pocket.p + pocket.halfWidth * widthScale, pocket.rim);
+        frame.budget.ribbons.forEach((pass, index) => {
+          const last = index === frame.budget.ribbons.length - 1;
+          // The membrane dissolves toward its open skirt: no hard arch ends.
+          const color = last ? mix(mid, core, 0.45) : mix(mid, deep, 0.3);
+          const gradient = context.createLinearGradient(x0, y0, x1, y1);
+          gradient.addColorStop(0, rgba(color, 0));
+          gradient.addColorStop(0.22, rgba(color, 0.55));
+          gradient.addColorStop(0.5, rgba(color, 1));
+          gradient.addColorStop(0.78, rgba(color, 0.55));
+          gradient.addColorStop(1, rgba(color, 0));
+          context.strokeStyle = gradient;
+          context.lineWidth = pass.width * edge.lineScale;
+          context.globalAlpha = clamp(pass.alpha * strength * frame.glow * (0.7 + 0.3 * pocket.breathe + 0.2 * frame.lift + 0.8 * pocket.surge), VEIL_ALPHA[0], VEIL_ALPHA[1]);
+          context.beginPath();
+          traceBell(context, edge, pocket, widthScale, heightScale, frame.budget.bellSamples);
+          context.stroke();
+        });
+      }
+    }
+  }
+
+  // 3. Trailing filaments: damped harmonic sway, fading to nothing at the tip.
+  function drawFilaments(context, edge, pockets, frame) {
+    const [core, mid] = frame.palette;
+    const color = mix(mid, core, 0.3);
+    const samples = frame.budget.tendrilSamples;
+    const n = frame.budget.tendrils;
+    for (const pocket of pockets) {
+      for (let i = 0; i < n; i++) {
+        const z = n === 1 ? 0 : -0.6 + (1.2 * i) / (n - 1);
+        const h = hash01(pocket.k * 31 + i * 977 + edge.seed);
+        const length = edge.extent * (0.5 + 0.45 * frame.lift) * pocket.size * (0.85 + 0.3 * h);
+        const rootP = pocket.p + z * pocket.halfWidth * 0.8;
+        const rootD = pocket.rim * (1 - 0.25 * z * z);
+        const points = [];
+        for (let j = 0; j <= samples; j++) {
+          const t = j / samples;
+          const envelope = 2.2 * t * Math.exp(-1.1 * t);
+          const wave = Math.sin(Math.PI * 2 * 1.25 * t - swayPhase + h * 6 + i);
+          const along = rootP - length * 0.85 * t + length * 0.12 * envelope * wave;
+          const d = clamp(rootD * (1 - 0.78 * t) + length * 0.05 * envelope * Math.cos(Math.PI * 2 * 0.9 * t - swayPhase * 0.7 + h * 3), 1, edge.extent - 1);
+          points.push(pointAt(edge, along, d));
+        }
+        const [x0, y0] = points[0];
+        const [x1, y1] = points[points.length - 1];
+        const gradient = context.createLinearGradient(x0, y0, x1, y1);
+        gradient.addColorStop(0, rgba(color, 1));
+        gradient.addColorStop(0.55, rgba(color, 0.45));
+        gradient.addColorStop(1, rgba(color, 0));
+        context.strokeStyle = gradient;
+        context.lineWidth = clamp((1.15 - 0.2 * Math.abs(z)) * edge.lineScale, FILAMENT_WIDTH[0], FILAMENT_WIDTH[1]);
+        context.globalAlpha = clamp((0.2 + 0.08 * frame.lift + 0.06 * pocket.breathe + 0.14 * pocket.surge) * Math.pow(frame.glow, 0.5), FILAMENT_ALPHA[0], FILAMENT_ALPHA[1]);
+        context.beginPath();
+        points.forEach(([x, y], j) => (j === 0 ? context.moveTo(x, y) : context.lineTo(x, y)));
+        context.stroke();
+      }
+    }
+  }
+
+  // 4. Plankton motes, blinking in slow phase waves along the edge.
+  function drawMotes(context, edge, motes, frame) {
+    const core = frame.palette[0];
+    const buckets = [[], [], [], []];
+    const halos = [];
+    for (const mote of motes) {
+      const u = mote.p + edge.offset;
+      const fade = smoothstep(0, 1.2, mote.age) * (1 - smoothstep(mote.life - 1.5, mote.life, mote.age)) *
+        (1 - smoothstep(edge.extent * 0.7, edge.extent - MOTE_RADIUS[1] * 2, mote.d));
+      const blink = 0.55 + 0.45 * Math.sin(simTime * 1.3 + u * 0.011 + mote.phase);
+      const lit = sparkleAt(edge, u);
+      const alpha = clamp01(fade * (0.12 + 0.24 * blink + 0.1 * frame.lift + 0.7 * lit + (mote.seeded ? 0.15 : 0)) * Math.pow(frame.glow, 0.4));
+      if (alpha < 0.03) continue;
+      const radius = clamp(mote.size * (1 + 0.3 * lit), MOTE_RADIUS[0], MOTE_RADIUS[1]);
+      const [x, y] = pointAt(edge, mote.p, mote.d);
+      buckets[Math.min(3, Math.floor(alpha * 4))].push(x, y, radius);
+      if (frame.budget.moteHalos === "all" || (frame.budget.moteHalos === "lit" && lit > 0.25)) halos.push(x, y, radius * 2, alpha);
+    }
+    context.fillStyle = rgba(mix(core, WHITE, 0.2), 1);
+    if (halos.length) {
+      context.globalAlpha = 0.22 * Math.max(...halos.filter((_, i) => i % 4 === 3)) ;
+      context.beginPath();
+      for (let i = 0; i < halos.length; i += 4) {
+        context.moveTo(halos[i] + halos[i + 2], halos[i + 1]);
+        context.arc(halos[i], halos[i + 1], halos[i + 2], 0, Math.PI * 2);
+      }
+      context.fill();
+    }
+    buckets.forEach((items, index) => {
+      if (items.length === 0) return;
+      context.globalAlpha = (index + 1) / 4 * 0.85;
+      context.beginPath();
+      for (let i = 0; i < items.length; i += 3) {
+        context.moveTo(items[i] + items[i + 2], items[i + 1]);
+        context.arc(items[i], items[i + 1], items[i + 2], 0, Math.PI * 2);
+      }
+      context.fill();
+    });
+  }
+
+  function drawBioluminescence(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+    if (!context || !(width > 0) || !(height > 0)) return;
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const budget = BUDGETS[mode];
+    const motion = getMotionFactor(settings);
+    const react = getReactFactor(settings);
+    const density = getDensityFactor(settings);
+    const delta = getFrameDelta(time);
+    if (delta > 0) updateAudio(delta, smoothedLevel, audioBands, motion, react);
+
+    const edges = resolveEdges(settings, width, height);
+    if (edges.length === 0) return;
+
+    const glow = getGlowFactor(settings);
+    const lift = getLift();
+    const frame = {
+      budget,
+      palette: getBioluminescencePalette(settings),
+      glow,
+      lift,
+      washAlpha: clamp((0.06 + 0.04 * lift + 0.03 * envelopes.bass) * Math.pow(glow, 0.7), WASH_ALPHA[0], WASH_ALPHA[1])
+    };
+    const pockets = edges.map((edge) => pocketsFor(edge, budget, density, lift));
+    const motes = edges.map((edge, i) => {
+      const pool = getMotes(edge, budget, density, pockets[i]);
+      if (delta > 0) updateMotes(pool, edge, pockets[i], delta, motion);
+      return pool;
+    });
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+    context.globalCompositeOperation = "source-over";
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    edges.forEach((edge) => drawWash(context, edge, frame));
+    edges.forEach((edge, i) => drawBlooms(context, edge, pockets[i], frame));
+    edges.forEach((edge, i) => drawMembranes(context, edge, pockets[i], frame));
+    edges.forEach((edge, i) => drawFilaments(context, edge, pockets[i], frame));
+    edges.forEach((edge, i) => drawMotes(context, edge, motes[i], frame));
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // --- Read-only diagnostics (tests) ----------------------------------------
+
+  function getBioluminescenceSnapshot() {
+    return {
+      breath,
+      bass: bands.bass,
+      mids: bands.mids,
+      highs: bands.highs,
+      envelopes: { ...envelopes },
+      lift: getLift(),
+      beats,
+      sparkles,
+      drift,
+      swayPhase,
+      breathTime,
+      simTime,
+      surges: surges.map((surge) => ({ age: surge.age, strength: surge.strength })),
+      sparkleWaves: sparkleWaves.map((wave) => ({ age: wave.age, at: wave.at, strength: wave.strength })),
+      motes: [...motePools.values()].reduce((n, pool) => n + pool.motes.length, 0)
+    };
+  }
+
+  // Edges and their bells for a configuration, at the current state (or a
+  // given breathing level).
+  function getBioluminescenceLayout(settings = {}, width = 1920, height = 1080, performanceMode = "balanced", lift = getLift()) {
+    const budget = BUDGETS[performanceMode] || BUDGETS.balanced;
+    const density = getDensityFactor(settings);
+    return resolveEdges(settings, width, height).map((edge) => ({
+      screen: edge.screen,
+      logical: edge.logical,
+      length: edge.length,
+      extent: edge.extent,
+      offset: edge.offset,
+      spacing: (BASE_SPACING * edge.scale * budget.spacing) / density,
+      pockets: pocketsFor(edge, budget, density, lift).map((pocket) => ({
+        k: pocket.k, u: pocket.u, p: pocket.p, rim: pocket.rim, top: pocket.top,
+        height: pocket.height, halfWidth: pocket.halfWidth, breathe: pocket.breathe,
+        surge: pocket.surge, contract: pocket.contract
+      }))
+    }));
+  }
+
+  return {
+    getBioluminescenceAudioMultiplier,
+    getBioluminescencePalette,
+    getBioluminescenceLayout,
+    getBioluminescenceSnapshot,
+    drawBioluminescence
+  };
 }
