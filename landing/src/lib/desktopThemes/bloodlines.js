@@ -561,5 +561,406 @@ export function createBloodlines() {
     return channel;
   }
 
+  function buildLayout(width, height, settings, mode) {
+    const budget = BUDGETS[mode];
+    const scale = clamp(Math.min(width, height) / 1080, 0.55, 1.5);
+    const lineScale = clamp(Math.sqrt(Math.min(width, height) / 1080), 0.85, 1.3);
+    const density = getDensityFactor(settings);
+    const edgeMode = EDGE_MODES.has(settings.edgeMode) ? settings.edgeMode : "bottom";
+    const mirrored = Boolean(settings.isMirrored);
+    const rawSuppressed = settings.suppressedEdges || {};
+    // Build unmirrored with the suppression mirrored, then flip x, so that
+    // suppression always applies in screen space.
+    const suppressed = mirrored
+      ? { left: rawSuppressed.right, right: rawSuppressed.left, top: rawSuppressed.top, bottom: rawSuppressed.bottom }
+      : rawSuppressed;
+    const frame = { width, height, mirrored, xOffset: getPanoramicOffset(settings) };
+
+    const track = createTrack(width, height, scale);
+    const activeEdges = getActiveScreenEdges(edgeMode, suppressed);
+    const cornerVisible = CORNER_AFTER.map((id) => isCornerVisible(id, suppressed));
+    const runs = activeEdges.length ? buildRuns(track, activeEdges, cornerVisible, scale).map((run) => prepareRun(run, track)) : [];
+
+    let primaryCount = budget.primaries + (density >= 1.2 ? 1 : 0) - (density <= 0.75 ? 1 : 0);
+    primaryCount = clamp(primaryCount, 1, budget.maxPrimaries);
+
+    const channels = [];
+    const forks = [];
+    const cornerIds = new Set();
+    let streamSpacing = STREAM_SPACING * scale;
+
+    runs.forEach((run, runIndex) => {
+      const rng = createRng(BASE_SEED + 7919 * (runIndex + 1) + EDGE_ORDER.indexOf(EDGE_ORDER[run.pieces[0].index]) * 104729);
+      for (const piece of run.pieces) {
+        if (piece.type === "corner") cornerIds.add(CORNER_AFTER[piece.index]);
+      }
+      if (run.closed) {
+        streamSpacing = run.length / Math.max(1, Math.round(run.length / (STREAM_SPACING * scale)));
+      }
+
+      // Undulation in global flow phase. Closed loops use whole waves per lap.
+      const waveK = (wavelength) => {
+        const k = (Math.PI * 2) / (wavelength * scale);
+        if (!run.closed) return k;
+        const laps = Math.max(1, Math.round(run.length * k / (Math.PI * 2)));
+        return (Math.PI * 2 * laps) / run.length;
+      };
+      const k1 = waveK(WAVE_A);
+      const k2 = waveK(WAVE_B);
+      const globalPhase = (s) => s + run.shift + run.offsetSign * frame.xOffset;
+      const primaryInset = (index, s) => {
+        const g = globalPhase(s);
+        const wave = 0.6 * Math.sin(k1 * g + index * 2.3 + 0.7) + 0.4 * Math.sin(k2 * g + index * 4.1 + 1.9);
+        return (PRIMARY_INSETS[index] + UNDULATION * wave) * scale;
+      };
+
+      const anchorsFor = (s0, s1, inset, closed) => {
+        const spacing = ANCHOR_SPACING * scale;
+        const segments = closed ? Math.max(8, Math.round((s1 - s0) / spacing)) : Math.max(1, Math.ceil((s1 - s0) / spacing));
+        const anchors = [];
+        const last = closed ? segments - 1 : segments;
+        for (let k = 0; k <= last; k++) {
+          const s = s0 + ((s1 - s0) * k) / segments;
+          const [x, y] = run.point(s, inset(s));
+          anchors.push({ x, y, s });
+        }
+        return anchors;
+      };
+
+      const runPrimaries = [];
+      for (let p = 0; p < primaryCount; p++) {
+        const anchors = anchorsFor(0, run.length, (s) => primaryInset(p, s), run.closed);
+        const channel = finishChannel(
+          { kind: p === 0 ? "lead" : "primary", index: p, run: runIndex, closed: run.closed, offset: p * streamSpacing * 0.41 },
+          sampleSpline(anchors, run.closed, run.length),
+          run,
+          frame
+        );
+        channels.push(channel);
+        runPrimaries.push(channel);
+      }
+
+      // Heartbeat origin: bottom center when the run has a bottom, else its middle.
+      for (const channel of runPrimaries) {
+        let origin = channel.length / 2;
+        if (run.offsetSign === 1) {
+          const target = frame.mirrored ? width - width / 2 : width / 2;
+          let best = Infinity;
+          for (let i = 0; i < channel.xs.length; i++) {
+            const score = Math.abs(channel.xs[i] - target) + Math.abs(channel.ys[i] - height) * 4;
+            if (score < best) {
+              best = score;
+              origin = channel.dist[i];
+            }
+          }
+        }
+        channel.origin = origin;
+        channel.span = channel.closed ? channel.length / 2 : Math.max(origin, channel.length - origin);
+      }
+
+      // Tributaries fork off the innermost primary, bulge inward and merge back.
+      if (budget.tributarySpacing > 0) {
+        const parent = primaryCount - 1;
+        const spacing = (TRIBUTARY_SPACING * scale * budget.tributarySpacing) / density;
+        run.pieces.forEach((piece, pieceIndex) => {
+          if (piece.type !== "straight") return;
+          const onScreen0 = Math.max(piece.u0, 0);
+          const onScreen1 = Math.min(piece.u1, track.straightLength(piece.index));
+          const usable = onScreen1 - onScreen0;
+          const count = Math.floor(usable / spacing);
+          for (let t = 0; t < count; t++) {
+            const length = lerp(TRIBUTARY_LENGTH, rng()) * scale;
+            const slot = usable / count;
+            const jitter = (rng() - 0.5) * Math.max(0, slot - length) * 0.6;
+            const center = onScreen0 + slot * (t + 0.5) + jitter;
+            const u0 = Math.max(onScreen0, center - length / 2);
+            const u1 = Math.min(onScreen1, center + length / 2);
+            if (u1 - u0 < 80 * scale || rng() < 0.12) continue;
+            const s0 = run.offsets[pieceIndex] + (u0 - piece.u0);
+            const s1 = run.offsets[pieceIndex] + (u1 - piece.u0);
+            const bulge = lerp(TRIBUTARY_BULGE, rng()) * scale;
+            const inset = (s) => {
+              const bump = Math.sin(Math.PI * clamp01((s - s0) / (s1 - s0)));
+              return primaryInset(parent, s) + bulge * bump * bump;
+            };
+            const channel = finishChannel(
+              { kind: "tributary", index: parent, run: runIndex, closed: false, offset: runPrimaries[parent].offset },
+              sampleSpline(anchorsFor(s0, s1, inset, false), false, s1),
+              run,
+              frame
+            );
+            channels.push(channel);
+            const last = channel.xs.length - 1;
+            forks.push(channel.xs[0], channel.ys[0], channel.xs[last], channel.ys[last]);
+          }
+        });
+      }
+    });
+
+    return {
+      width,
+      height,
+      scale,
+      lineScale,
+      mirrored,
+      budget,
+      streamSpacing,
+      edges: activeEdges.map((edge) => (mirrored ? mirrorSide(edge) : edge)),
+      corners: CORNER_AFTER.filter((id) => cornerIds.has(id)),
+      runs: runs.map((run) => ({ closed: run.closed, length: run.length })),
+      channels,
+      forks: Float32Array.from(forks)
+    };
+  }
+
+  function ensureLayout(width, height, settings, mode) {
+    const key = getLayoutKey(width, height, settings, mode);
+    if (!layout || key !== layoutKey) {
+      layout = buildLayout(width, height, settings, mode);
+      layoutKey = key;
+      for (const spark of sparks) spark.active = false;
+    }
+    return layout;
+  }
+
+  // --- Polyline helpers ------------------------------------------------------
+
+  // First index i with key[i] > value (key is non-decreasing).
+  function upperBound(key, value) {
+    let lo = 0;
+    let hi = key.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (key[mid] > value) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+
+  function pointAt(channel, key, value, index) {
+    const i = clamp(index, 1, key.length - 1);
+    const span = key[i] - key[i - 1];
+    const t = span > 0 ? clamp01((value - key[i - 1]) / span) : 0;
+    return [
+      channel.xs[i - 1] + (channel.xs[i] - channel.xs[i - 1]) * t,
+      channel.ys[i - 1] + (channel.ys[i] - channel.ys[i - 1]) * t
+    ];
+  }
+
+  // Adds the part of a channel with key in [a, b] as one subpath.
+  function traceRange(context, channel, key, a, b) {
+    const n = key.length;
+    const lo = Math.max(a, key[0]);
+    const hi = Math.min(b, key[n - 1]);
+    if (hi - lo < 0.5) return 0;
+    let i = Math.max(1, upperBound(key, lo));
+    const [sx, sy] = pointAt(channel, key, lo, i);
+    context.moveTo(sx, sy);
+    while (i < n - 1 && key[i] < hi) {
+      context.lineTo(channel.xs[i], channel.ys[i]);
+      i += 1;
+    }
+    const [ex, ey] = pointAt(channel, key, hi, i);
+    context.lineTo(ex, ey);
+    return 1;
+  }
+
+  function traceWhole(context, channel) {
+    context.moveTo(channel.xs[0], channel.ys[0]);
+    for (let i = 1; i < channel.xs.length; i++) {
+      context.lineTo(channel.xs[i], channel.ys[i]);
+    }
+  }
+
+  // Calls visit(headPhase) for every stream head whose stream [head - length,
+  // head] overlaps the channel.
+  function forEachStream(channel, spacing, length, visit) {
+    const p0 = channel.phase[0];
+    const p1 = channel.phase[channel.phase.length - 1];
+    const base = flowPos + channel.offset;
+    const kMin = Math.ceil((p0 - base) / spacing);
+    const kMax = Math.floor((p1 + length - base) / spacing);
+    for (let k = kMin; k <= kMax; k++) {
+      visit(base + k * spacing);
+    }
+  }
+
+  // --- Motion / audio -------------------------------------------------------
+
+  function getFrameDelta(time) {
+    if (!Number.isFinite(time)) {
+      return 0;
+    }
+
+    let delta;
+    if (lastTime === null) {
+      delta = DEFAULT_FRAME_DELTA;
+    } else {
+      const raw = time - lastTime;
+      if (raw === 0) {
+        delta = 0; // paused: freeze everything
+      } else if (raw < 0) {
+        delta = DEFAULT_FRAME_DELTA; // clock reset: one small step, no jump
+      } else {
+        delta = Math.min(MAX_FRAME_DELTA, Math.max(MIN_FRAME_DELTA, raw));
+      }
+    }
+    lastTime = time;
+    return delta;
+  }
+
+  // Each missing or invalid band falls back to the overall level.
+  function resolveBands(audioBands, level) {
+    const pickBand = (key) => {
+      const value = audioBands ? audioBands[key] : undefined;
+      return typeof value === "number" && Number.isFinite(value) ? clamp01(value) : level;
+    };
+    return { bass: pickBand("bass"), mids: pickBand("mids"), highs: pickBand("highs") };
+  }
+
+  function launchSurge(strength) {
+    let slot = surges.find((surge) => !surge.active);
+    if (!slot) {
+      slot = surges.reduce((oldest, surge) => (surge.progress > oldest.progress ? surge : oldest), surges[0]);
+    }
+    slot.active = true;
+    slot.progress = 0;
+    slot.strength = strength;
+  }
+
+  function updateAudio(delta, smoothedLevel, audioBands, motion, scale) {
+    const level = clamp01(Number.isFinite(smoothedLevel) ? smoothedLevel : 0);
+    const bands = resolveBands(audioBands, level);
+    simTime += delta;
+
+    // Liquid fullness fills with the music and drains calmly.
+    const target = smoothstep(0.03, 0.55, level);
+    const rate = target > fullness ? FULLNESS_ATTACK_RATE : FULLNESS_RELEASE_RATE;
+    fullness += (target - fullness) * (1 - Math.exp(-rate * delta));
+
+    for (const key of ["bass", "mids", "highs"]) {
+      const bandRate = bands[key] > bandLevels[key] ? BAND_ATTACK_RATE : BAND_RELEASE_RATE;
+      bandLevels[key] += (bands[key] - bandLevels[key]) * (1 - Math.exp(-bandRate * delta));
+    }
+
+    // Mids carry the liquid and nudge the astrolabe.
+    flowSpeed = FLOW_SPEED * scale * motion * (0.5 + 1.2 * bandLevels.mids);
+    flowPos += flowSpeed * delta;
+    rotation = (rotation + delta * ROTATION_SPEED * motion * (0.5 + 1.5 * bandLevels.mids)) % (Math.PI * 2);
+
+    // Heartbeat surges race outward and fade.
+    for (const surge of surges) {
+      if (!surge.active) continue;
+      surge.progress += delta / SURGE_DURATION;
+      if (surge.progress >= 1) surge.active = false;
+    }
+
+    // Bass: a heartbeat surge plus a calm bloom of the glow.
+    if (bassAverage === null) {
+      bassAverage = bands.bass;
+      lastBass = bands.bass;
+    }
+    bloomTarget *= Math.exp(-BLOOM_TARGET_DECAY * delta);
+    const bassRise = (bands.bass - lastBass) / delta;
+    const bassThreshold = bassAverage * BEAT_THRESHOLD_SCALE + BEAT_THRESHOLD_OFFSET;
+    if (bands.bass > bassThreshold && bassRise > BEAT_MIN_RISE_RATE && simTime - lastBeatAt >= BEAT_COOLDOWN) {
+      lastBeatAt = simTime;
+      const onset = Math.max(0, bands.bass - bassAverage);
+      const strength = clamp01(0.5 + (onset / (0.25 + bassAverage * 0.75)) * 0.35 + bands.bass * 0.2);
+      launchSurge(strength);
+      bloomTarget = Math.max(bloomTarget, strength);
+    }
+    const bloomRate = bloomTarget > bloom ? BLOOM_ATTACK_RATE : BLOOM_RELEASE_RATE;
+    bloom += (bloomTarget - bloom) * (1 - Math.exp(-bloomRate * delta));
+    if (bloom < 1e-4 && bloomTarget < 1e-4) {
+      bloom = 0;
+      bloomTarget = 0;
+    }
+    bassAverage += (bands.bass - bassAverage) * (1 - Math.exp(-BASS_AVERAGE_RATE * delta));
+    lastBass = bands.bass;
+
+    // Highs: treble transients light gold sparks.
+    if (highsAverage === null) {
+      highsAverage = bands.highs;
+      lastHighs = bands.highs;
+    }
+    sparkle *= Math.exp(-SPARKLE_DECAY_RATE * delta);
+    if (sparkle < 1e-4) sparkle = 0;
+    const highsOnset = bands.highs - highsAverage;
+    const highsRise = (bands.highs - lastHighs) / delta;
+    if (
+      highsOnset > Math.max(SPARKLE_MIN_ONSET, highsAverage * 0.25) &&
+      highsRise > SPARKLE_MIN_RISE_RATE &&
+      simTime - lastSparkleAt >= SPARKLE_COOLDOWN
+    ) {
+      lastSparkleAt = simTime;
+      const strength = clamp01(0.55 + highsOnset * 3);
+      sparkle = Math.max(sparkle, strength);
+      pendingSparks += 3 + 7 * strength;
+    }
+    highsAverage += (bands.highs - highsAverage) * (1 - Math.exp(-HIGHS_AVERAGE_RATE * delta));
+    lastHighs = bands.highs;
+  }
+
+  function getKindWeight(kind) {
+    if (kind === "lead") return 1;
+    if (kind === "primary") return 0.45 + 0.55 * smoothstep(0.05, 0.5, fullness);
+    return smoothstep(0.1, 0.65, fullness);
+  }
+
+  function getStreamLength(currentLayout, kind) {
+    return currentLayout.streamSpacing * Math.min(0.8, (0.26 + 0.42 * fullness + 0.08 * bloom) * getKindWeight(kind));
+  }
+
+  // Spark sites: channel forks and the crests of the lead / primary streams.
+  function collectSparkSites(currentLayout) {
+    const sites = [];
+    for (let i = 0; i < currentLayout.forks.length; i += 2) {
+      sites.push(currentLayout.forks[i], currentLayout.forks[i + 1]);
+    }
+    for (const channel of currentLayout.channels) {
+      if (channel.kind === "tributary") continue;
+      const length = getStreamLength(currentLayout, channel.kind);
+      forEachStream(channel, currentLayout.streamSpacing, length, (head) => {
+        const p0 = channel.phase[0];
+        const p1 = channel.phase[channel.phase.length - 1];
+        if (head < p0 || head > p1) return;
+        const [x, y] = pointAt(channel, channel.phase, head, upperBound(channel.phase, head));
+        if (x < 0 || x > currentLayout.width || y < 0 || y > currentLayout.height) return;
+        sites.push(x, y);
+      });
+    }
+    return sites;
+  }
+
+  function updateSparks(delta, currentLayout, frame) {
+    for (const spark of sparks) {
+      if (!spark.active) continue;
+      spark.age += delta;
+      if (spark.age >= spark.life) spark.active = false;
+    }
+
+    let count = Math.round(pendingSparks * clamp(frame.density, 0.5, 1.6) * currentLayout.budget.sparks);
+    pendingSparks = 0;
+    if (count <= 0) return;
+    const sites = collectSparkSites(currentLayout);
+    if (sites.length === 0) return;
+    for (const spark of sparks) {
+      if (count <= 0) break;
+      if (spark.active) continue;
+      const site = Math.floor(random() * (sites.length / 2)) * 2;
+      spark.active = true;
+      spark.x = sites[site];
+      spark.y = sites[site + 1];
+      spark.age = 0;
+      spark.life = 0.35 + 0.35 * random();
+      spark.radius = lerp(GLINT_RADIUS, random()) * currentLayout.lineScale;
+      spark.peak = clamp(0.4 + 0.35 * sparkle * (0.7 + 0.3 * random()), GLINT_ALPHA[0], GLINT_ALPHA[1]);
+      count -= 1;
+    }
+  }
+
+  // --- Drawing --------------------------------------------------------------
+
   return {};
 }
