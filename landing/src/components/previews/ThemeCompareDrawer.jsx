@@ -10,10 +10,12 @@ const ROWS = [
 
 function Badge({ value }) {
   const colour =
-    value === "High" || value === "Dynamic" || value === "Bold"
+    value === "High" || value === "Dynamic" || value === "Bold" || value === "Vivid"
       ? "bg-violet-500/20 text-violet-300 border-violet-500/30"
       : value === "Medium" || value === "Moderate"
       ? "bg-sky-500/20 text-sky-300 border-sky-500/30"
+      : value === "Warm"
+      ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
       : value === "Low" || value === "Minimal" || value === "Very Low"
       ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
       : "bg-white/10 text-white/60 border-white/10";
