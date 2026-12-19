@@ -33,6 +33,7 @@ export function FeaturesBento() {
             {[
               { title: "Not another player window", desc: "Paraline stays in the periphery and turns the whole desktop into the stage.", color: "bg-cyan-400", shadow: "shadow-cyan-400/50" },
               { title: "Soft by default", desc: "Glow, pressure, drift, and light that stays atmospheric even during long sessions.", color: "bg-purple-400", shadow: "shadow-purple-400/50" },
+              { title: "Synced Desktop Lyrics (v3.0)", desc: "Spotify and Windows media lyrics render directly onto your wallpaper behind open apps while the border glow stays above.", color: "bg-blue-400", shadow: "shadow-blue-400/50" },
               { title: "Reactive without shouting", desc: "Designed for focus setups, music nights, and ambient desktops that still feel alive.", color: "bg-emerald-400", shadow: "shadow-emerald-400/50" }
             ].map((card, idx) => (
               <motion.div
