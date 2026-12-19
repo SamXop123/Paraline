@@ -532,5 +532,596 @@ export function createPolaris() {
     return deviation / (tracker.spread * 2.2);
   }
 
-  return {};
+  function updateAudio(delta, smoothedLevel, audioBands, motion, scale) {
+    const level = clamp01(Number.isFinite(smoothedLevel) ? smoothedLevel : 0);
+    const bass = resolveBand(audioBands, "bass", level);
+    const mids = resolveBand(audioBands, "mids", level);
+    const highs = resolveBand(audioBands, "highs", level);
+    simTime += delta;
+
+    energy = follow(energy, smoothstep(0.03, 0.6, level), [ENERGY_ATTACK_RATE, ENERGY_RELEASE_RATE], delta);
+    bands.bass = follow(bands.bass, bass, BAND_RATES.bass, delta);
+    bands.mids = follow(bands.mids, mids, BAND_RATES.mids, delta);
+    bands.highs = follow(bands.highs, highs, BAND_RATES.highs, delta);
+
+    // Relative envelopes. Silence has no peaks, so they settle to calm.
+    const audible = smoothstep(0.02, 0.08, level);
+    const relLevel = track(trackers.level, level, delta);
+    const relBass = track(trackers.bass, bass, delta);
+    const relMids = track(trackers.mids, mids, delta);
+    const relHighs = track(trackers.highs, highs, delta);
+    envelopes.bass = follow(envelopes.bass, clamp01(relBass) * audible, ENVELOPE_RATES.bass, delta);
+    envelopes.mids = follow(envelopes.mids, clamp01(0.5 + 0.5 * relMids) * audible, ENVELOPE_RATES.mids, delta);
+    envelopes.highs = follow(envelopes.highs, clamp01(relHighs) * audible, ENVELOPE_RATES.highs, delta);
+    envelopes.swell = follow(envelopes.swell, clamp01(0.5 + 0.5 * relLevel), ENVELOPE_RATES.swell, delta);
+
+    // Mids carry the mist: deformation speed and drift.
+    const morphRate = motion * (0.5 + 1.0 * bands.mids + 1.2 * envelopes.mids);
+    const driftRate = motion * (0.75 + 0.5 * bands.mids + 0.4 * envelopes.mids);
+    MIST_LAYERS.forEach((layer, index) => {
+      layerMorph[index] += delta * layer.morph * morphRate;
+      layerDrift[index] += delta * layer.drift * scale * driftRate;
+    });
+    lightTravel += delta * LIGHT_SPEED * scale * motion * (0.75 + 0.5 * bands.mids);
+    lightTime += delta * motion;
+    shimmerTime += delta * (0.5 + 0.5 * motion);
+    violetTime += delta * 0.02 * motion;
+
+    // Bass: the light breathes out on kicks.
+    if (bassAverage === null) {
+      bassAverage = bass;
+      lastBass = bass;
+    }
+    bloomTarget *= Math.exp(-BLOOM_TARGET_DECAY * delta);
+    const bassRise = (bass - lastBass) / delta;
+    if (bass > bassAverage * BEAT_THRESHOLD_SCALE + BEAT_THRESHOLD_OFFSET && bassRise > BEAT_MIN_RISE_RATE &&
+        simTime - lastBeatAt >= BEAT_COOLDOWN) {
+      lastBeatAt = simTime;
+      const onset = Math.max(0, bass - bassAverage);
+      bloomTarget = Math.max(bloomTarget, clamp01(0.45 + (onset / (0.25 + bassAverage * 0.75)) * 0.35 + bass * 0.2));
+    }
+    bloom = follow(bloom, bloomTarget, [BLOOM_ATTACK_RATE, BLOOM_RELEASE_RATE], delta);
+    if (bloom < 1e-4 && bloomTarget < 1e-4) {
+      bloom = 0;
+      bloomTarget = 0;
+    }
+    bassAverage += (bass - bassAverage) * (1 - Math.exp(-BASS_AVERAGE_RATE * delta));
+    lastBass = bass;
+
+    // Highs: treble transients add a soft shimmer impulse.
+    if (highsAverage === null) {
+      highsAverage = highs;
+      lastHighs = highs;
+    }
+    sparkle *= Math.exp(-SPARKLE_DECAY_RATE * delta);
+    if (sparkle < 1e-4) sparkle = 0;
+    const highsOnset = highs - highsAverage;
+    const highsRise = (highs - lastHighs) / delta;
+    if (highsOnset > Math.max(SPARKLE_MIN_ONSET, highsAverage * 0.25) && highsRise > SPARKLE_MIN_RISE_RATE &&
+        simTime - lastSparkleAt >= SPARKLE_COOLDOWN) {
+      lastSparkleAt = simTime;
+      sparkle = Math.max(sparkle, clamp01(0.5 + highsOnset * 2.5));
+    }
+    highsAverage += (highs - highsAverage) * (1 - Math.exp(-HIGHS_AVERAGE_RATE * delta));
+    lastHighs = highs;
+  }
+
+  // Bass light: a small steady part from the bass level, the rest from kicks.
+  function getBassGlow() {
+    return clamp01(0.12 * bands.bass + 0.62 * envelopes.bass + 0.62 * bloom);
+  }
+
+  function getShimmer() {
+    return clamp01(0.15 * bands.highs + 1.05 * envelopes.highs + 0.6 * sparkle);
+  }
+
+  // Frozen-light pools on an edge form an infinite, hash-jittered lattice in
+  // global coordinates that travels slowly; pool k is written to LC (center),
+  // LH (half width) and LS (strength). lightRange sets LK0..LK1 for an edge.
+  let LC = 0;
+  let LH = 0;
+  let LS = 0;
+  let LK0 = 0;
+  let LK1 = -1;
+  function lightRange(edge, frame) {
+    const spacing = LIGHT_SPACING * frame.scale;
+    const maxWidth = LIGHT_WIDTH[1] * frame.scale * 1.4;
+    LK0 = Math.floor((edge.offset - maxWidth - lightTravel) / spacing) - 1;
+    LK1 = Math.ceil((edge.offset + edge.length + maxWidth - lightTravel) / spacing) + 1;
+  }
+
+  function lightPool(edge, frame, k) {
+    const spacing = LIGHT_SPACING * frame.scale;
+    const seed = edge.seed;
+    LC = k * spacing + lightTravel + (hash2(k, seed) - 0.5) * spacing * 0.5;
+    LH = (LIGHT_WIDTH[0] + (LIGHT_WIDTH[1] - LIGHT_WIDTH[0]) * hash2(k, seed + 1)) * frame.scale * (1 + 0.45 * frame.bassGlow);
+    // Each pool slowly brightens and fades on its own schedule.
+    LS = smoothstep(0.28, 0.82, noise2(k * 0.73 + seed, lightTime * 0.045 + hash2(k, seed + 2) * 9));
+  }
+
+  function lightAt(edge, frame, u) {
+    let total = 0;
+    lightRange(edge, frame);
+    for (let k = LK0; k <= LK1; k++) {
+      lightPool(edge, frame, k);
+      const x = (u - LC) / LH;
+      if (LS > 0.01 && x > -1.6 && x < 1.6) total += LS * Math.exp(-x * x * 2);
+    }
+    return Math.min(1, total);
+  }
+
+  // --- Frost particles ------------------------------------------------------
+
+  function pickEdge(edges) {
+    let total = 0;
+    for (const edge of edges) total += EDGE_STYLES[edge.logical].weight;
+    let r = random() * total;
+    for (const edge of edges) {
+      r -= EDGE_STYLES[edge.logical].weight;
+      if (r <= 0) return edge;
+    }
+    return edges[edges.length - 1];
+  }
+
+  function spawnParticle(particle, edges, frame) {
+    const edge = pickEdge(edges);
+    particle.active = true;
+    particle.edge = edge.logical;
+    particle.p = random();
+    particle.d = 0.08 + 0.72 * random();
+    particle.speed = (4 + 9 * random()) * frame.scale;
+    particle.bob = (1.5 + 3.5 * random()) * frame.scale;
+    particle.bobRate = 0.15 + 0.3 * random();
+    particle.bobPhase = random() * Math.PI * 2;
+    particle.age = 0;
+    particle.life = 9 + 13 * random();
+    particle.fadeOut = Infinity;
+    particle.radius = (0.6 + 0.9 * random()) * frame.lineScale;
+    particle.base = 0.05 + 0.07 * random();
+    particle.glintRate = 0.1 + 0.15 * random();
+    particle.glintPhase = random();
+  }
+
+  function updateParticles(delta, frame) {
+    const byLogical = {};
+    for (const edge of frame.edges) byLogical[edge.logical] = edge;
+    const target = frame.edges.length ? frame.particleTarget : 0;
+    let active = 0;
+    for (const particle of particles) {
+      if (!particle.active) continue;
+      const edge = byLogical[particle.edge];
+      if (!edge) {
+        particle.active = false;
+        continue;
+      }
+      particle.age += delta;
+      particle.p += (particle.speed * frame.motion * (0.75 + 0.5 * bands.mids) * delta) / edge.length;
+      if (particle.age >= particle.life || particle.age >= particle.fadeOut + 1.5 || particle.p > 1.02 || particle.p < -0.02) {
+        particle.active = false;
+        continue;
+      }
+      active += 1;
+    }
+    // Too many (setting lowered): fade the extras out gently.
+    let excess = active - target;
+    for (const particle of particles) {
+      if (excess <= 0) break;
+      if (particle.active && particle.fadeOut === Infinity) {
+        particle.fadeOut = particle.age;
+        excess -= 1;
+      }
+    }
+    // Too few: fade new ones in, a couple per frame.
+    let spawn = Math.min(2, target - active);
+    for (const particle of particles) {
+      if (spawn <= 0) break;
+      if (!particle.active) {
+        spawnParticle(particle, frame.edges, frame);
+        spawn -= 1;
+      }
+    }
+  }
+
+  // Particle alpha for this frame; its position goes to PX / PY.
+  function particleAlpha(particle, edge, frame) {
+    const s = edge.mirrored ? edge.length * (1 - particle.p) : edge.length * particle.p;
+    const depth = edge.depth * edgeProfile(edge, s);
+    const d = particle.d * depth + particle.bob * Math.sin(simTime * particle.bobRate * Math.PI * 2 + particle.bobPhase);
+    const envelope = smoothstep(0, 1.5, particle.age) * (1 - smoothstep(particle.life - 2, particle.life, particle.age)) *
+      (particle.fadeOut === Infinity ? 1 : 1 - smoothstep(particle.fadeOut, particle.fadeOut + 1.5, particle.age));
+    // Occasionally catches the light: a brief glint every few seconds, and a
+    // gentle lift while a frozen-light pool passes over it.
+    const glint = Math.pow(Math.max(0, Math.sin((simTime * particle.glintRate + particle.glintPhase) * Math.PI * 2)), 28);
+    const lit = lightAt(edge, frame, toGlobal(edge, s));
+    const visibility = particle.base * (0.8 + 0.4 * energy) * (1 + 0.8 * bands.highs + 1.6 * envelopes.highs) +
+      0.42 * glint + 0.16 * lit + 0.2 * frame.shimmer * (particle.glintPhase > 0.5 ? 1 : 0.3);
+    setPoint(edge, s, clamp(d, 1, depth));
+    return clamp(visibility * frame.intensity, 0, PARTICLE_MAX_ALPHA) * envelope;
+  }
+
+  // Particles are batched into fixed alpha buckets reused every frame.
+  const PARTICLE_MAX_ALPHA = 0.6;
+  const BUCKETS = 24;
+  const coreBuckets = Array.from({ length: BUCKETS + 1 }, () => []);
+  const haloBuckets = Array.from({ length: BUCKETS + 1 }, () => []);
+  const particleEdges = { top: null, left: null, right: null, bottom: null };
+
+  function fillBuckets(context, buckets, color, maxAlpha) {
+    context.fillStyle = color;
+    for (let b = 1; b < buckets.length; b++) {
+      const items = buckets[b];
+      if (items.length === 0) continue;
+      context.globalAlpha = (b / BUCKETS) * maxAlpha;
+      context.beginPath();
+      for (let i = 0; i < items.length; i += 3) {
+        context.moveTo(items[i] + items[i + 2], items[i + 1]);
+        context.arc(items[i], items[i + 1], items[i + 2], 0, Math.PI * 2);
+      }
+      context.fill();
+    }
+  }
+
+  function drawParticles(context, frame) {
+    for (const key of LOGICAL_EDGES) particleEdges[key] = null;
+    for (const edge of frame.edges) particleEdges[edge.logical] = edge;
+    for (let b = 0; b <= BUCKETS; b++) {
+      coreBuckets[b].length = 0;
+      haloBuckets[b].length = 0;
+    }
+    let drawn = 0;
+    for (const particle of particles) {
+      if (!particle.active) continue;
+      const edge = particleEdges[particle.edge];
+      if (!edge) continue;
+      const alpha = particleAlpha(particle, edge, frame);
+      const bucket = Math.round((alpha / PARTICLE_MAX_ALPHA) * BUCKETS);
+      if (bucket < 1) continue;
+      coreBuckets[bucket].push(PX, PY, particle.radius);
+      drawn += 1;
+      if (frame.budget.halos && alpha > 0.22) {
+        haloBuckets[bucket].push(PX, PY, particle.radius * 2.6);
+      }
+    }
+    if (drawn === 0) return;
+    fillBuckets(context, haloBuckets, rgb(frame.colors.frostHalo), PARTICLE_MAX_ALPHA * 0.22);
+    fillBuckets(context, coreBuckets, rgb(frame.colors.frost), PARTICLE_MAX_ALPHA);
+  }
+
+  // --- Atmosphere -------------------------------------------------------------
+
+  // 1. Night foundation: a faint midnight shade that gives the light depth.
+  function drawNight(context, frame) {
+    for (const edge of frame.edges) {
+      const depth = edge.depth * 1.05;
+      const gradient = edgeGradient(context, edge, depth);
+      gradient.addColorStop(0, rgba(frame.palette.night, 1));
+      gradient.addColorStop(0.5, rgba(frame.palette.night, 0.45));
+      gradient.addColorStop(1, rgba(frame.palette.night, 0));
+      context.globalAlpha = frame.alpha(NIGHT_ALPHA * edge.strength * Math.min(1.2, frame.intensity));
+      context.fillStyle = gradient;
+      context.beginPath();
+      edgeRect(context, edge, 0, edge.length, depth);
+      context.fill();
+    }
+  }
+
+  // 2. Mist banks: one organic silhouette per depth and edge. The silhouette
+  //    is sampled once, then filled as a few shrinking copies so its outline
+  //    feathers out instead of ending in a visible line.
+  let mistS = new Float64Array(0);
+  let mistD = new Float64Array(0);
+
+  function drawMistLayer(context, frame, layerIndex) {
+    const layer = MIST_LAYERS[layerIndex];
+    const color = frame.colors.mist[layerIndex];
+    const step = frame.budget.step * frame.scale;
+    const wavelength = layer.wavelength * frame.scale;
+    const amp = layer.amp * (0.72 + 0.3 * bands.mids + 0.45 * envelopes.mids) * clamp(0.85 + 0.15 * frame.density, 0.8, 1.1);
+    const morph = layerMorph[layerIndex] + layerIndex * 13.7;
+    const drift = layerDrift[layerIndex];
+    const copies = frame.budget.feather;
+    // A full mist body that only thins near its outer reach.
+    const stopNear = rgba(color, 1);
+    const stopMid = rgba(color, 0.72);
+    const stopFar = rgba(color, 0.12);
+    for (const edge of frame.edges) {
+      const reach = edge.depth * layer.reach;
+      const seed = edge.seed + layerIndex * 29;
+      // The silhouette starts and ends just past the canvas so no seam shows.
+      const pad = step;
+      const count = Math.ceil((edge.length + pad * 2) / step) + 1;
+      if (mistS.length < count) {
+        mistS = new Float64Array(count * 2);
+        mistD = new Float64Array(count * 2);
+      }
+      for (let k = 0; k < count; k++) {
+        const s = Math.min(edge.length + pad, -pad + k * step);
+        const shape = layer.base + amp * (2 * fbm((toGlobal(edge, s) - drift) / wavelength + seed, morph) - 1);
+        mistS[k] = s;
+        mistD[k] = reach * edgeProfile(edge, clamp(s, 0, edge.length)) * clamp(shape, 0.1, 1);
+      }
+
+      const gradient = edgeGradient(context, edge, reach);
+      gradient.addColorStop(0, stopNear);
+      gradient.addColorStop(0.5, stopMid);
+      gradient.addColorStop(1, stopFar);
+      context.fillStyle = gradient;
+      context.globalAlpha = frame.alpha(layer.alpha * edge.strength * frame.atmosphere * frame.densityAlpha / copies);
+      for (let c = 0; c < copies; c++) {
+        const shrink = FEATHER_SCALES[c];
+        context.beginPath();
+        setPoint(edge, -pad, -2);
+        context.moveTo(PX, PY);
+        for (let k = 0; k < count; k++) {
+          setPoint(edge, mistS[k], mistD[k] * shrink);
+          context.lineTo(PX, PY);
+        }
+        setPoint(edge, edge.length + pad, -2);
+        context.lineTo(PX, PY);
+        context.closePath();
+        context.fill();
+      }
+    }
+  }
+
+  // 3. Ambient light: the glacial veil and the upper-corner glows, which
+  //    expand gradually with bass.
+  function drawAmbientLight(context, frame) {
+    const { glacier, ice } = frame.palette;
+    for (const edge of frame.edges) {
+      const depth = edge.depth * (0.65 + 0.4 * frame.bassGlow);
+      const gradient = edgeGradient(context, edge, depth);
+      gradient.addColorStop(0, rgba(glacier, 1));
+      gradient.addColorStop(0.45, rgba(glacier, 0.4));
+      gradient.addColorStop(1, rgba(glacier, 0));
+      context.globalAlpha = frame.alpha((0.025 + 0.22 * frame.bassGlow) * edge.strength * frame.atmosphere);
+      context.fillStyle = gradient;
+      context.beginPath();
+      edgeRect(context, edge, 0, edge.length, depth);
+      context.fill();
+    }
+
+    const top = frame.edges.find((edge) => edge.screen === "top");
+    if (!top) return;
+    // Capped so the swell never reaches toward the center on narrow screens.
+    const radius = Math.min(top.depth * (0.95 + 0.5 * frame.bassGlow), Math.min(frame.width, frame.height) * 0.18);
+    // Logical order (mirrored with the edges), so mirrored frames match op for op.
+    for (const logicalH of ["left", "right"]) {
+      const h = mirrorSide(logicalH, frame.mirrored);
+      if (!isCornerVisible(h, "top", frame.suppressed)) continue;
+      const cx = h === "left" ? 0 : frame.width;
+      // Icy, not cyan: additive cyan saturates blue first and drifts green.
+      const cornerColor = mix(ice, frame.palette.silver, 0.3);
+      const gradient = context.createRadialGradient(cx, 0, 0, cx, 0, radius);
+      gradient.addColorStop(0, rgba(cornerColor, 1));
+      gradient.addColorStop(0.5, rgba(mix(glacier, ice, 0.5), 0.3));
+      gradient.addColorStop(1, rgba(glacier, 0));
+      context.globalAlpha = frame.alpha((0.035 + 0.2 * frame.bassGlow) * frame.atmosphere);
+      context.fillStyle = gradient;
+      context.beginPath();
+      context.rect(h === "left" ? 0 : cx - radius, 0, radius, radius);
+      context.fill();
+    }
+  }
+
+  // 4. Frozen light: wide diffuse pools travelling through the mist.
+  function drawFrozenLight(context, frame) {
+    const stops = frame.colors.lightStops;
+    for (const edge of frame.edges) {
+      const across = edge.depth * (0.72 + 0.35 * frame.bassGlow);
+      lightRange(edge, frame);
+      for (let k = LK0; k <= LK1; k++) {
+        lightPool(edge, frame, k);
+        if (LS <= 0.01) continue;
+        const s = toLocal(edge, LC);
+        if (s + LH < 0 || s - LH > edge.length) continue;
+        const profile = edgeProfile(edge, clamp(s, 0, edge.length));
+        context.globalAlpha = frame.alpha(LS * 0.2 * edge.light * frame.atmosphere * (0.55 + 1.5 * frame.bassGlow));
+        fillGlow(context, edge, s, 0, LH, across * profile, stops, true);
+      }
+    }
+  }
+
+  // 5. Shimmer: soft local brightenings inside the near mist on treble.
+  function drawShimmer(context, frame) {
+    if (!frame.budget.shimmer || frame.shimmer < 0.03) return;
+    const stops = frame.colors.shimmerStops;
+    const spacing = SHIMMER_SPACING * frame.scale;
+    const drift = layerDrift[2];
+    for (const edge of frame.edges) {
+      if (edge.screen === "bottom") continue;
+      const u0 = edge.offset - spacing;
+      const u1 = edge.offset + edge.length + spacing;
+      const kMin = Math.floor((u0 - drift) / spacing);
+      const kMax = Math.ceil((u1 - drift) / spacing);
+      for (let k = kMin; k <= kMax; k++) {
+        const twinkle = smoothstep(0.5, 0.92, noise2(k * 1.31 + edge.seed, shimmerTime * 0.55 + hash2(k, edge.seed + 5) * 7));
+        const alpha = twinkle * frame.shimmer * 0.26 * edge.light * frame.intensity;
+        if (alpha < 0.004) continue;
+        const u = k * spacing + drift + (hash2(k, edge.seed + 6) - 0.5) * spacing * 0.7;
+        const s = toLocal(edge, u);
+        if (s < -60 || s > edge.length + 60) continue;
+        const depth = edge.depth * edgeProfile(edge, clamp(s, 0, edge.length));
+        const d = depth * (0.22 + 0.3 * hash2(k, edge.seed + 7));
+        const along = (45 + 45 * hash2(k, edge.seed + 8)) * frame.scale;
+        // Stays inside the mist band on both sides of its center.
+        const across = Math.min(d, depth - d, (16 + 14 * hash2(k, edge.seed + 9)) * frame.scale);
+        context.globalAlpha = frame.alpha(alpha);
+        fillGlow(context, edge, s, d, along, across, stops, false);
+      }
+    }
+  }
+
+  // All passes blend normally. Additive light over cyan mist clips the blue
+  // channel first and drifts toward mint; blending toward silver stays icy.
+  function drawAtmosphere(context, frame) {
+    context.globalCompositeOperation = "source-over";
+    drawNight(context, frame);
+    for (const index of frame.budget.layers) drawMistLayer(context, frame, index);
+    drawAmbientLight(context, frame);
+    drawFrozenLight(context, frame);
+    drawShimmer(context, frame);
+  }
+
+  // Derived colors, rebuilt only when the palette or the (quantized) lavender
+  // hint changes.
+  let layerColorKey = "";
+  let layerColorValue = null;
+  function getLayerColors(palette) {
+    // Far mist carries a slowly wandering hint of lavender.
+    const violetMix = Math.round((0.06 + 0.12 * noise2(violetTime, 3.7)) * 200) / 200;
+    const key = `${palette.deep}|${palette.glacier}|${palette.silver}|${palette.violet}|${violetMix}`;
+    if (key === layerColorKey) return layerColorValue;
+    const { ice, silver } = palette;
+    layerColorValue = {
+      mist: [
+        mix(mix(palette.deep, palette.glacier, 0.4), palette.violet, violetMix),
+        mix(palette.glacier, ice, 0.35),
+        mix(ice, silver, 0.45)
+      ],
+      frost: mix(silver, WHITE, 0.35),
+      frostHalo: mix(ice, silver, 0.5),
+      lightStops: [0, rgba(mix(silver, ice, 0.25), 1), 0.4, rgba(mix(silver, ice, 0.5), 0.4), 1, rgba(ice, 0)],
+      shimmerStops: [0, rgba(silver, 1), 0.5, rgba(silver, 0.3), 1, rgba(silver, 0)]
+    };
+    layerColorKey = key;
+    return layerColorValue;
+  }
+
+  function drawPolaris(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+
+    if (!context || !(width > 0) || !(height > 0)) {
+      return;
+    }
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const budget = BUDGETS[mode];
+    const minDim = Math.min(width, height);
+    const scale = clamp(minDim / 1080, 0.6, 1.6);
+    const motion = getMotionFactor(settings);
+    const delta = getFrameDelta(time);
+    if (delta > 0) {
+      updateAudio(delta, smoothedLevel, audioBands, motion, scale);
+    }
+
+    const bassGlow = getBassGlow();
+    const intensity = getIntensityFactor(settings);
+    const density = getDensityFactor(settings);
+    const crownDepth = Math.min(
+      CROWN_DEPTH * scale * (0.8 + 0.18 * energy + 0.16 * envelopes.swell + 0.14 * bassGlow) * clamp(0.9 + 0.1 * density, 0.9, 1.05),
+      height * MAX_DEPTH_FRACTION,
+      width * MAX_DEPTH_FRACTION / EDGE_STYLES.left.depth
+    );
+    const palette = getPolarisPalette(settings);
+    const frame = {
+      width,
+      height,
+      scale,
+      lineScale: clamp(Math.sqrt(minDim / 1080), 0.85, 1.3),
+      budget,
+      motion,
+      intensity,
+      density,
+      densityAlpha: clamp(Math.pow(density, 0.8), 0.5, 1.6),
+      atmosphere: intensity * (0.6 + 0.3 * energy + 0.25 * envelopes.swell + 0.12 * bloom),
+      bassGlow,
+      shimmer: getShimmer(),
+      palette,
+      colors: getLayerColors(palette),
+      suppressed: settings.suppressedEdges || {},
+      mirrored: Boolean(settings.isMirrored),
+      edges: resolveEdges(settings, width, height, crownDepth),
+      particleTarget: getParticleTarget(settings, budget, width, height),
+      gain: 1,
+      // Absolute alpha for an atmosphere draw (scaled into the buffer's range).
+      alpha(value) {
+        return clamp01(value * this.gain);
+      }
+    };
+
+    const particleKey = `${width}x${height}:${frame.edges.map((edge) => edge.logical).join(",")}`;
+    if (particleKey !== lastParticleKey) {
+      // Size or edges changed: let the frost settle in again where it belongs.
+      for (const particle of particles) particle.active = false;
+      lastParticleKey = particleKey;
+    }
+    if (delta > 0) {
+      updateParticles(delta, frame);
+    }
+    if (frame.edges.length === 0) {
+      return;
+    }
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+
+    const target = getBuffer(width, height, budget.divisor);
+    if (target) {
+      // Atmosphere goes into the small buffer at BUFFER_GAIN, then is scaled
+      // up (diffusing every edge) and drawn back at 1 / BUFFER_GAIN.
+      const { ctx, divisor } = target;
+      frame.gain = BUFFER_GAIN;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, target.width, target.height);
+      ctx.setTransform(1 / divisor, 0, 0, 1 / divisor, 0, 0);
+      drawAtmosphere(ctx, frame);
+      ctx.globalAlpha = 1;
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.globalAlpha = 1 / BUFFER_GAIN;
+      context.drawImage(target.canvas, 0, 0, target.width, target.height, 0, 0, target.width * divisor, target.height * divisor);
+    } else {
+      frame.gain = 1;
+      drawAtmosphere(context, frame);
+    }
+
+    drawParticles(context, frame);
+
+    context.globalCompositeOperation = "source-over";
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // Read-only diagnostics (used by tests).
+  function getPolarisSnapshot() {
+    return {
+      energy,
+      bass: bands.bass,
+      mids: bands.mids,
+      highs: bands.highs,
+      bloom,
+      bloomTarget,
+      bassGlow: getBassGlow(),
+      envelopes: { ...envelopes },
+      sparkle,
+      shimmer: getShimmer(),
+      simTime,
+      drift: Array.from(layerDrift),
+      morph: Array.from(layerMorph),
+      lightTravel,
+      particles: particles.filter((particle) => particle.active).length,
+      buffered: Boolean(buffer && !buffer.failed)
+    };
+  }
+
+  return {
+    getPolarisAudioMultiplier,
+    getPolarisPalette,
+    getPolarisSnapshot,
+    drawPolaris
+  };
 }
