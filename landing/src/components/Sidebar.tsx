@@ -46,7 +46,7 @@ const menuItems: Array<{
   badge?: string;
 }> = [
   { id: "home", label: "Home", icon: Home, href: "/" },
-  { id: "themes", label: "Theme Gallery", icon: ImageIcon, href: "/#themes" },
+  { id: "themes", label: "Theme Gallery", icon: ImageIcon, href: "/themes" },
   { id: "lyrics", label: "Desktop Lyrics", icon: Type, href: "/lyrics", badge: "v3.0" },
   { id: "settings", label: "Configuration", icon: Settings, href: "/settings" },
   { id: "download", label: "Get Paraline", icon: Download, href: "/#download" }
@@ -186,6 +186,7 @@ export function Sidebar() {
             : "bg-[#010206]/90 border-cyan-500/30 text-cyan-400 hover:bg-[#010206] hover:border-cyan-400/60 hover:text-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.2)]"
         )}
         aria-label="Toggle Sidebar"
+        aria-expanded={isOpen}
       >
         {isOpen ? (
           <ChevronLeft className="h-5 w-5 transition-transform duration-300 group-hover:-translate-x-0.5" />
@@ -201,7 +202,9 @@ export function Sidebar() {
           transition={{ duration: 0.5, ease: "easeOut" }}
           className="flex h-20 items-center px-6 border-b border-white/5 bg-gradient-to-b from-white/[0.02] to-transparent"
         >
-          <Logo />
+          <Link href="/" aria-label="Paraline home" className="rounded-2xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-400">
+            <Logo />
+          </Link>
         </motion.div>
 
         <div className="flex-1 overflow-y-auto px-4 py-2">
@@ -213,13 +216,13 @@ export function Sidebar() {
               transition={{ delay: 0.2 }}
               className="flex items-center gap-3 mb-4 px-2"
             >
-              <h3 className="text-[10px] font-extrabold uppercase tracking-[0.25em] text-cyan-400/80">
+              <p id="sidebar-menu-label" className="text-[10px] font-extrabold uppercase tracking-[0.25em] text-cyan-400/80">
                 Menu
-              </h3>
+              </p>
               <div className="h-[1px] flex-1 bg-gradient-to-r from-cyan-400/20 to-transparent" />
             </motion.div>
             
-            <nav className="flex flex-col gap-1.5">
+            <nav aria-labelledby="sidebar-menu-label" className="flex flex-col gap-1.5">
               {menuItems.map((item, idx) => {
                 const isActive = checkIsActive(item.href);
                 return (
@@ -281,13 +284,13 @@ export function Sidebar() {
               transition={{ delay: 0.3 }}
               className="flex items-center gap-3 mb-4 px-2"
             >
-              <h3 className="text-[10px] font-extrabold uppercase tracking-[0.25em] text-purple-400/80">
+              <p id="sidebar-resources-label" className="text-[10px] font-extrabold uppercase tracking-[0.25em] text-purple-400/80">
                 Resources
-              </h3>
+              </p>
               <div className="h-[1px] flex-1 bg-gradient-to-r from-purple-400/20 to-transparent" />
             </motion.div>
             
-            <nav className="flex flex-col gap-1.5">
+            <nav aria-labelledby="sidebar-resources-label" className="flex flex-col gap-1.5">
               {resourceItems.map((item, idx) => {
                 const isActive = pathname === item.href;
                 return (
@@ -342,13 +345,13 @@ export function Sidebar() {
               transition={{ delay: 0.4 }}
               className="flex items-center gap-3 mb-4 px-2"
             >
-              <h3 className="text-[10px] font-extrabold uppercase tracking-[0.25em] text-emerald-400/80">
+              <p id="sidebar-support-label" className="text-[10px] font-extrabold uppercase tracking-[0.25em] text-emerald-400/80">
                 Support
-              </h3>
+              </p>
               <div className="h-[1px] flex-1 bg-gradient-to-r from-emerald-400/20 to-transparent" />
             </motion.div>
             
-            <nav className="flex flex-col gap-1.5">
+            <nav aria-labelledby="sidebar-support-label" className="flex flex-col gap-1.5">
               {supportItems.map((item, idx) => (
                 <motion.div
                   key={item.name}
