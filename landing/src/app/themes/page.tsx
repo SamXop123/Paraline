@@ -8,7 +8,7 @@ export default function ThemesPage() {
       <div className="relative z-10 w-full py-12">
         <div className="mb-12 px-6 lg:px-8">
           <h1 className="text-4xl font-semibold tracking-tight text-white">Theme Gallery</h1>
-          <p className="mt-3 text-muted">Browse and apply studio-grade edge visualizer themes.</p>
+          <p className="mt-3 text-muted">Browse and preview all 20 studio-grade edge visualizer themes, including 7 new Winter Update presets.</p>
         </div>
         
         {/* We can reuse the showcase component here, but wrapper gives it context */}

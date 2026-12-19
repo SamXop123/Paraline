@@ -7,6 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { 
   Home, 
   Image as ImageIcon, 
+  Type,
   Settings, 
   HelpCircle, 
   Download, 
@@ -37,9 +38,16 @@ const Github = ({ className, strokeWidth = 2 }: { className?: string; strokeWidt
   </svg>
 );
 
-const menuItems = [
+const menuItems: Array<{
+  id: string;
+  label: string;
+  icon: typeof Home;
+  href: string;
+  badge?: string;
+}> = [
   { id: "home", label: "Home", icon: Home, href: "/" },
   { id: "themes", label: "Theme Gallery", icon: ImageIcon, href: "/#themes" },
+  { id: "lyrics", label: "Desktop Lyrics", icon: Type, href: "/lyrics", badge: "v3.0" },
   { id: "settings", label: "Configuration", icon: Settings, href: "/settings" },
   { id: "download", label: "Get Paraline", icon: Download, href: "/#download" }
 ];
@@ -241,15 +249,22 @@ export function Sidebar() {
                           className="absolute inset-0 bg-gradient-to-r from-cyan-400/10 to-transparent blur-md -z-10"
                         />
                       )}
-                      <div className="relative z-10 flex items-center gap-3">
-                        <item.icon 
-                          className={cn(
-                            "h-[18px] w-[18px] transition-all duration-300", 
-                            isActive ? "text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)] scale-110" : "text-muted group-hover:text-cyan-200"
-                          )} 
-                          strokeWidth={isActive ? 2.5 : 1.5} 
-                        />
-                        <span className="tracking-wide">{item.label}</span>
+                      <div className="relative z-10 flex w-full items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <item.icon 
+                            className={cn(
+                              "h-[18px] w-[18px] transition-all duration-300", 
+                              isActive ? "text-cyan-400 drop-shadow-[0_0_8px_rgba(34,211,238,0.5)] scale-110" : "text-muted group-hover:text-cyan-200"
+                            )} 
+                            strokeWidth={isActive ? 2.5 : 1.5} 
+                          />
+                          <span className="tracking-wide">{item.label}</span>
+                        </div>
+                        {item.badge && (
+                          <span className="rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-cyan-300">
+                            {item.badge}
+                          </span>
+                        )}
                       </div>
                     </Link>
                   </motion.div>

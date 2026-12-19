@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Theme Gallery",
-  description: "Explore studio-grade edge visualizer themes for Paraline. From ambient drifts to energetic waves, customize your desktop audio visualization experience.",
+  description: "Explore all 20 studio-grade edge visualizer themes for Paraline v3.0 — including Polaris, Frostbite, Event Horizon, Liquid Chrome, Bioluminescence, Patronus Mist, and Bloodlines.",
   alternates: {
     canonical: "/themes",
   },

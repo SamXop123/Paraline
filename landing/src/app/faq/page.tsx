@@ -31,6 +31,14 @@ const faqs = [
     answer: "No. Paraline only captures the output wave data from your system for visualization purposes. No audio is recorded, stored, or transmitted anywhere."
   },
   {
+    question: "How does Desktop Lyrics work?",
+    answer: "Introduced in v3.0.0, Desktop Lyrics detects music from Spotify or active Windows media players and displays time-synced lyrics directly on your desktop behind open app windows, while your screen-edge visualizer stays on top. You can toggle it anytime with Ctrl+Alt+L or customize its styles, sync offset, and auto-hide delay inside Settings → Lyrics."
+  },
+  {
+    question: "Does it support Dual Theme Layering and multiple monitors?",
+    answer: "Yes. You can layer a secondary visualizer theme over your primary theme with independent opacity, or use Multi-Monitor Mode for panoramic spans, desk symmetry mirroring, and per-display control."
+  },
+  {
     question: "How do I update to the latest version?",
     answer: "You can download the latest installer from this website. Running the new installer will automatically update your existing Paraline installation while keeping your settings intact."
   }
