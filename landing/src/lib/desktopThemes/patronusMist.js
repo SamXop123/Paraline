@@ -570,5 +570,278 @@ export function createPatronusMist() {
 
   // --- Drawing --------------------------------------------------------------
 
-  return {};
+  function drawWash(context, frame) {
+    const [core, mist, deep] = frame.palette;
+    const nearColor = mix(mist, deep, 0.45);
+    for (const edge of frame.edges) {
+      const [x0, y0] = edgePoint(edge, 0, 0);
+      const [x1, y1] = edgePoint(edge, 0, edge.depth);
+      const gradient = context.createLinearGradient(x0, y0, x1, y1);
+      gradient.addColorStop(0, rgba(nearColor, 1));
+      gradient.addColorStop(0.4, rgba(mix(mist, core, 0.2), 0.5));
+      gradient.addColorStop(1, rgba(mist, 0));
+      context.globalAlpha = frame.washAlpha;
+      context.fillStyle = gradient;
+      context.beginPath();
+      edgeRect(context, edge, 0, edge.length, edge.depth);
+      context.fill();
+    }
+  }
+
+  function drawPuffs(context, frame) {
+    const [core, mist] = frame.palette;
+    const spacing = (PUFF_SPACING * frame.scale * frame.budget.puffSpacing) / frame.density;
+    const shift = drift * frame.scale;
+    for (const edge of frame.edges) {
+      const reach = edge.depth * 1.2;
+      const uStart = edge.offset - reach;
+      const uEnd = uStart + edge.length + reach * 2;
+      const first = Math.ceil((uStart - shift) / spacing);
+      const last = Math.floor((uEnd - shift) / spacing);
+      for (let j = first; j <= last; j++) {
+        const id = (j * 4 + edge.index) * 4;
+        const h0 = hash01(id);
+        const h1 = hash01(id + 1);
+        const h2 = hash01(id + 2);
+        const h3 = hash01(id + 3);
+        const billow = Math.sin(phase * (0.6 + 0.5 * h0) + h1 * TAU);
+        const curl = Math.sin(phase * (0.35 + 0.3 * h2) + h3 * TAU);
+        const u = j * spacing + shift + (h0 - 0.5) * spacing * 0.6 + curl * spacing * 0.18;
+        const s = toLocal(edge, u);
+        const dc = edge.depth * (0.1 + 0.22 * h1 + 0.05 * billow);
+        const radius = Math.min(edge.depth * (0.5 + 0.35 * h2) * (1 + 0.1 * billow), edge.depth - dc);
+        if (radius < 2) continue;
+        const s0 = Math.max(0, s - radius);
+        const s1 = Math.min(edge.length, s + radius);
+        if (s1 <= s0) continue;
+
+        const [cx, cy] = edgePoint(edge, s, dc);
+        const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        gradient.addColorStop(0, rgba(core, 1));
+        gradient.addColorStop(0.45, rgba(mist, 0.55));
+        gradient.addColorStop(1, rgba(mist, 0));
+        context.globalAlpha = lerp(PUFF_ALPHA, frame.t * (0.55 + 0.45 * h3));
+        context.fillStyle = gradient;
+        context.beginPath();
+        edgeRect(context, edge, s0, s1, dc + radius);
+        context.fill();
+      }
+    }
+  }
+
+  // Samples every ribbon centerline once per frame into ribbonBuffer as
+  // [x, y] pairs: edge-major, ribbon-minor.
+  function sampleRibbons(frame) {
+    let total = 0;
+    for (const edge of frame.edges) {
+      total += (Math.ceil(edge.length / frame.budget.step) + 1) * frame.budget.ribbons * 2;
+    }
+    if (ribbonBuffer.length < total) {
+      ribbonBuffer = new Float64Array(Math.ceil(total * 1.25));
+    }
+    const layout = [];
+    let offset = 0;
+    for (const edge of frame.edges) {
+      const count = Math.ceil(edge.length / frame.budget.step) + 1;
+      for (let i = 0; i < frame.budget.ribbons; i++) {
+        layout.push({ edge, ribbon: i, offset, count });
+        for (let k = 0; k < count; k++) {
+          const p = Math.min(edge.length, k * frame.budget.step);
+          const d = ribbonCenter(edge, i, p + edge.offset, frame);
+          const [x, y] = edgePoint(edge, flowToLocal(edge, p), d);
+          ribbonBuffer[offset + k * 2] = x;
+          ribbonBuffer[offset + k * 2 + 1] = y;
+        }
+        offset += count * 2;
+      }
+    }
+    return layout;
+  }
+
+  function traceRibbon(context, entry) {
+    const base = entry.offset;
+    context.beginPath();
+    context.moveTo(ribbonBuffer[base], ribbonBuffer[base + 1]);
+    for (let k = 1; k < entry.count; k++) {
+      context.lineTo(ribbonBuffer[base + k * 2], ribbonBuffer[base + k * 2 + 1]);
+    }
+  }
+
+  function getRibbonColor(frame, index) {
+    const [core, mist, deep] = frame.palette;
+    const tone = clamp01(RIBBONS[index].tone + 0.12 * Math.sin(phase * 0.21 + index * 2.1));
+    return mix(mix(mist, deep, tone), core, 0.4 * bloom);
+  }
+
+  function drawCurrents(context, frame, layout) {
+    const colors = RIBBONS.map((_, index) => rgb(getRibbonColor(frame, index)));
+    for (const pass of frame.budget.passes) {
+      context.lineWidth = lerp(pass.width, frame.t) * frame.scale;
+      for (const entry of layout) {
+        const strength = RIBBONS[entry.ribbon].strength;
+        context.globalAlpha = lerp(pass.alpha, frame.t * strength);
+        context.strokeStyle = colors[entry.ribbon];
+        traceRibbon(context, entry);
+        context.stroke();
+      }
+    }
+
+    // Whisper-soft inner wisps, gently weaving off each current's centerline.
+    const [core, mist] = frame.palette;
+    context.strokeStyle = rgb(mix(mix(core, mist, 0.2), WHITE, 0.25 * bloom));
+    context.lineWidth = lerp(WISP_WIDTH, frame.tWisp) * frame.scale;
+    for (const entry of layout) {
+      const { edge, ribbon } = entry;
+      context.globalAlpha = lerp(WISP_ALPHA, frame.tWisp * RIBBONS[ribbon].strength);
+      context.beginPath();
+      for (let k = 0; k < entry.count; k++) {
+        const p = Math.min(edge.length, k * frame.budget.step);
+        const s = flowToLocal(edge, p);
+        const u = p + edge.offset;
+        const weave = frame.halfWidth * 0.3 * Math.sin((u * RIBBONS[ribbon].k2 * 1.6) / frame.scale - phase * 0.9 + ribbon * 1.9 + edge.seed);
+        const d = clamp(ribbonCenter(edge, ribbon, u, frame) + weave, 0, edge.depth - frame.halfWidth * 0.5);
+        const [x, y] = edgePoint(edge, s, d);
+        if (k === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+      context.stroke();
+    }
+  }
+
+  function getMoteAlpha(mote, edge, glow) {
+    const lifeT = mote.age / mote.life;
+    const envelope = smoothstep(0, mote.fadeIn, lifeT) * (1 - smoothstep(0.62, 1, lifeT));
+    const boundary = 1 - smoothstep(0.55, 0.97, (mote.d + mote.radius * 2) / edge.depth);
+    const brightness = clamp01(clamp(glow, 0.5, 1.6) * (0.15 + 0.35 * bandLevels.highs + 0.6 * mote.ignite));
+    return lerp(MOTE_ALPHA, brightness) * envelope * boundary;
+  }
+
+  // Stardust motes, batched by quantized alpha (one fill per bucket).
+  function drawMotes(context, frame) {
+    const byLogical = {};
+    for (const edge of frame.edges) byLogical[edge.logical] = edge;
+    const cores = new Map();
+    const halos = new Map();
+    for (const mote of motes) {
+      if (!mote.active) continue;
+      const edge = byLogical[mote.side];
+      if (!edge) continue;
+      const alpha = getMoteAlpha(mote, edge, frame.glow);
+      if (alpha < 0.012) continue;
+      const [x, y] = edgePoint(edge, flowToLocal(edge, mote.p), mote.d);
+      const key = Math.round(alpha * 40) / 40;
+      if (!cores.has(key)) cores.set(key, []);
+      cores.get(key).push(x, y, mote.radius);
+      const wantsHalo = frame.budget.halos === "bright" ? (alpha > 0.3 || mote.ignite > 0.3)
+        : frame.budget.halos === "ignited" ? mote.ignite > 0.3 : false;
+      if (wantsHalo) {
+        const haloKey = Math.max(1, Math.round(alpha * MOTE_HALO_ALPHA * 200)) / 200;
+        if (!halos.has(haloKey)) halos.set(haloKey, []);
+        halos.get(haloKey).push(x, y, mote.radius * 2);
+      }
+    }
+
+    const fillBuckets = (buckets, color) => {
+      context.fillStyle = color;
+      for (const [alpha, items] of buckets) {
+        if (alpha <= 0) continue;
+        context.globalAlpha = Math.min(MOTE_ALPHA[1], alpha);
+        context.beginPath();
+        for (let i = 0; i < items.length; i += 3) {
+          context.moveTo(items[i] + items[i + 2], items[i + 1]);
+          context.arc(items[i], items[i + 1], items[i + 2], 0, TAU);
+        }
+        context.fill();
+      }
+    };
+    const [core, mist] = frame.palette;
+    fillBuckets(halos, rgb(mix(mist, core, 0.5)));
+    fillBuckets(cores, rgb(mix(core, WHITE, 0.4)));
+  }
+
+  function drawPatronusMist(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+
+    if (!context || !(width > 0) || !(height > 0)) {
+      return;
+    }
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const budget = BUDGETS[mode];
+    const delta = getFrameDelta(time);
+    if (delta > 0) {
+      updateAudio(delta, smoothedLevel, audioBands, getMotionFactor(settings));
+    }
+
+    const scale = clamp(Math.sqrt(Math.min(width, height) / 1080), 0.8, 1.4);
+    const glow = getGlowFactor(settings);
+    const t = clamp01(glow * (0.28 + 0.3 * breath + 0.5 * bloom));
+    const frame = {
+      scale,
+      glow,
+      budget,
+      density: getDensityFactor(settings),
+      palette: getPatronusPalette(settings),
+      t,
+      tWisp: clamp01(glow * (0.25 + 0.25 * breath + 0.6 * bloom)),
+      washAlpha: lerp(WASH_ALPHA, t),
+      halfWidth: (lerp(budget.passes[0].width, t) * scale) / 2,
+      edges: resolveEdges(settings, width, height, scale)
+    };
+
+    if (delta > 0) {
+      updateMotes(delta, frame.edges, frame);
+    }
+    if (frame.edges.length === 0) {
+      return;
+    }
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    drawWash(context, frame);
+    drawPuffs(context, frame);
+    drawCurrents(context, frame, sampleRibbons(frame));
+    drawMotes(context, frame);
+
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // Read-only diagnostics (used by tests).
+  function getMistSnapshot() {
+    return {
+      breath,
+      ...bandLevels,
+      flow,
+      phase,
+      drift,
+      bloom,
+      bloomTarget,
+      sparkle,
+      simTime,
+      motes: motes.filter((mote) => mote.active).length,
+      ignited: motes.filter((mote) => mote.active && mote.ignite > 0.3).length
+    };
+  }
+
+  return {
+    getPatronusMistAudioMultiplier,
+    getPatronusPalette,
+    getMistSnapshot,
+    drawPatronusMist
+  };
 }
