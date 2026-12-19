@@ -18,194 +18,51 @@ import { AuroraDriftPreview } from "./visualizers/AuroraDriftPreview";
 import { CrimsonDuskPreview } from "./visualizers/CrimsonDuskPreview";
 import { SnowParticlesPreview } from "./visualizers/SnowParticlesPreview";
 import { SynthwaveHorizonPreview } from "./visualizers/SynthwaveHorizonPreview";
+import { PolarisPreview } from "./visualizers/PolarisPreview";
+import { FrostbitePreview } from "./visualizers/FrostbitePreview";
+import { EventHorizonPreview } from "./visualizers/EventHorizonPreview";
+import { LiquidChromePreview } from "./visualizers/LiquidChromePreview";
+import { BioluminescencePreview } from "./visualizers/BioluminescencePreview";
+import { PatronusMistPreview } from "./visualizers/PatronusMistPreview";
+import { BloodlinesPreview } from "./visualizers/BloodlinesPreview";
 import { ThemeComparisonModal } from "./ThemeComparisonModal";
+import { THEME_CATALOG, type ThemeMeta } from "@/lib/themeCatalog";
 
-export type Theme = {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
+export type Theme = ThemeMeta & {
   className: string;
   Preview: React.FC<{ active: boolean; transparent?: boolean; className?: string }>;
-  animationStyle: string;
-  reactivity: string;
-  visualIntensity: string;
-  performanceImpact: string;
-  bestFor: string;
 };
 
-export const specificThemes: Theme[] = [
+type ThemePresentation = Pick<Theme, "className" | "Preview">;
 
-  {
-    id: "ambient-wave",
-    name: "Ambient Wave",
-    category: "SOFT FREQUENCY DRIFT",
-    description: "Silky, low-frequency edge waves that gently breathe with atmospheric, minimal motion.",
-    className: "lg:col-span-2",
-    Preview: AmbientWavePreview,
-    animationStyle: "Wave",
-    reactivity: "Low",
-    visualIntensity: "Minimal",
-    performanceImpact: "Very Low",
-    bestFor: "Focus / Study"
-  },
-  {
-    id: "reactive-border",
-    name: "Reactive Border",
-    category: "HIGH-PRESENCE PERIMETER",
-    description: "An intense, full-perimeter energy field that surges powerfully to every heavy kick drum.",
-    className: "lg:col-span-1",
-    Preview: ReactiveBorderPreview,
-    animationStyle: "Glow",
-    reactivity: "High",
-    visualIntensity: "Bold",
-    performanceImpact: "Low",
-    bestFor: "Gaming / Music"
-  },
-  {
-    id: "flow-border",
-    name: "Flow Border",
-    category: "CONTINUOUS EDGE ENERGY",
-    description: "A sleek, continuous neon light-trace orbiting your screen edge with silky momentum.",
-    className: "lg:col-span-1",
-    Preview: FlowBorderPreview,
-    animationStyle: "Flow",
-    reactivity: "Medium",
-    visualIntensity: "Moderate",
-    performanceImpact: "Low",
-    bestFor: "Casual Listening"
-  },
-  {
-    id: "side-bars",
-    name: "Side Bars",
-    category: "LEFT-RIGHT EMPHASIS",
-    description: "Focused vertical equalizers anchored to the edges, perfect for intense bass drops.",
-    className: "lg:col-span-1",
-    Preview: SideBarsPreview,
-    animationStyle: "Bar",
-    reactivity: "High",
-    visualIntensity: "Moderate",
-    performanceImpact: "Very Low",
-    bestFor: "Music Monitoring"
-  },
-  {
-    id: "dot-particles",
-    name: "Dot Particles",
-    category: "REACTIVE SPARKLE FIELD",
-    description: "A dynamic cyber-field of glowing audio-reactive particles that scatter to the beat.",
-    className: "lg:col-span-1",
-    Preview: DotParticlesPreview,
-    animationStyle: "Particle",
-    reactivity: "High",
-    visualIntensity: "Dynamic",
-    performanceImpact: "Medium",
-    bestFor: "Gaming / Streams"
-  },
-  {
-    id: "pulse-lines",
-    name: "Pulse Lines",
-    category: "CENTER-ORIGIN BURSTS",
-    description: "Geometric energy bursts radiating from the center, locking flawlessly to your screen edges.",
-    className: "lg:col-span-1",
-    Preview: PulseLinesPreview,
-    animationStyle: "Pulse",
-    reactivity: "High",
-    visualIntensity: "Bold",
-    performanceImpact: "Low",
-    bestFor: "EDM / Beat-heavy"
-  },
-  {
-    id: "snow-particles",
-    name: "Snow Particles",
-    category: "SLOW EDGE SNOWFALL",
-    description: "Sparse, cool particles drifting around the frame for a more ambient winter-like feel.",
-    className: "lg:col-span-1",
-    Preview: SnowParticlesPreview,
-    animationStyle: "Particle",
-    reactivity: "Low",
-    visualIntensity: "Minimal",
-    performanceImpact: "Very Low",
-    bestFor: "Focus / Ambience"
-  },
-  {
-    id: "ripple-flow",
-    name: "Ripple Flow",
-    category: "PRESSURE RINGS",
-    description: "Symmetric, pressure-sensitive wavefronts that ripple outward in elegant neon rings.",
-    className: "lg:col-span-1",
-    Preview: RippleFlowPreview,
-    animationStyle: "Wave",
-    reactivity: "Medium",
-    visualIntensity: "Moderate",
-    performanceImpact: "Low",
-    bestFor: "Ambient / Chill"
-  },
-  {
-    id: "side-braids",
-    name: "Side Braids",
-    category: "GLOWING NEON FIBERS",
-    description: "Beautifully intertwined, glowing neon strands that organically braid along the vertical axis.",
-    className: "lg:col-span-1",
-    Preview: SideBraidsPreview,
-    animationStyle: "Flow",
-    reactivity: "Medium",
-    visualIntensity: "Bold",
-    performanceImpact: "Medium",
-    bestFor: "Lofi / Streams"
-  },
-  {
-    id: "edge-crystals",
-    name: "Edge Crystals",
-    category: "ANGULAR SHIMMER",
-    description: "Crisp, cold, faceted geometric glints providing a sharp, prismatic visual rhythm.",
-    className: "lg:col-span-2 h-[380px]",
-    Preview: EdgeCrystalsPreview,
-    animationStyle: "Geometric",
-    reactivity: "Medium",
-    visualIntensity: "Moderate",
-    performanceImpact: "Low",
-    bestFor: "Coding / Dark rooms"
-  },
-  {
-    id: "aurora-drift",
-    name: "Aurora Drift",
-    category: "ATMOSPHERIC CURTAINS",
-    description: "Stunning, layered northern-light curtains that soar dynamically with orchestral surges.",
-    className: "lg:col-span-2",
-    Preview: AuroraDriftPreview,
-    animationStyle: "Wave",
-    reactivity: "High",
-    visualIntensity: "Dynamic",
-    performanceImpact: "Medium",
-    bestFor: "Cinematic / Music"
-  },
-  {
-    id: "crimson-dusk",
-    name: "Crimson Dusk",
-    category: "EMBER GLOW",
-    description: "Warm ember and crimson glow along screen edges, inspired by desert sunsets and vintage film.",
-    className: "lg:col-span-1",
-    Preview: CrimsonDuskPreview,
-    animationStyle: "Pulse",
-    reactivity: "Medium",
-    visualIntensity: "Warm",
-    performanceImpact: "Low",
-    bestFor: "Ambient / Lo-fi"
-  },
-  {
-    id: "synthwave-horizon",
-    name: "Synthwave Horizon",
-    category: "80s RETRO PERSPECTIVE",
-    description: "An iconic outrun perspective wireframe grid that rolls continuously with an undulating neon sun and beat-reactive shockwaves.",
-    className: "lg:col-span-2",
-    Preview: SynthwaveHorizonPreview,
-    animationStyle: "Grid / Wave",
-    reactivity: "High",
-    visualIntensity: "Vivid",
-    performanceImpact: "Low",
-    bestFor: "Synthwave / Cyberpunk"
-  }
-];
+/** Canvas preview + grid-span class for each theme id (metadata lives in lib/themeCatalog). */
+const THEME_PRESENTATION: Record<string, ThemePresentation> = {
+  "ambient-wave": { className: "lg:col-span-2", Preview: AmbientWavePreview },
+  "reactive-border": { className: "lg:col-span-1", Preview: ReactiveBorderPreview },
+  "flow-border": { className: "lg:col-span-1", Preview: FlowBorderPreview },
+  "side-bars": { className: "lg:col-span-1", Preview: SideBarsPreview },
+  "dot-particles": { className: "lg:col-span-1", Preview: DotParticlesPreview },
+  "pulse-lines": { className: "lg:col-span-1", Preview: PulseLinesPreview },
+  "snow-particles": { className: "lg:col-span-1", Preview: SnowParticlesPreview },
+  "ripple-flow": { className: "lg:col-span-1", Preview: RippleFlowPreview },
+  "side-braids": { className: "lg:col-span-1", Preview: SideBraidsPreview },
+  "edge-crystals": { className: "lg:col-span-2 h-[380px]", Preview: EdgeCrystalsPreview },
+  "aurora-drift": { className: "lg:col-span-2", Preview: AuroraDriftPreview },
+  "crimson-dusk": { className: "lg:col-span-2", Preview: CrimsonDuskPreview },
+  "synthwave-horizon": { className: "lg:col-span-2", Preview: SynthwaveHorizonPreview },
+  polaris: { className: "lg:col-span-2", Preview: PolarisPreview },
+  frostbite: { className: "lg:col-span-1", Preview: FrostbitePreview },
+  "event-horizon": { className: "lg:col-span-1", Preview: EventHorizonPreview },
+  "liquid-chrome": { className: "lg:col-span-2", Preview: LiquidChromePreview },
+  bioluminescence: { className: "lg:col-span-2", Preview: BioluminescencePreview },
+  "patronus-mist": { className: "lg:col-span-1", Preview: PatronusMistPreview },
+  bloodlines: { className: "lg:col-span-1", Preview: BloodlinesPreview },
+};
+
+export const specificThemes: Theme[] = THEME_CATALOG.map((meta) => ({
+  ...meta,
+  ...THEME_PRESENTATION[meta.id],
+}));
 
 export function ThemeShowcase() {
   const setActivePreviewThemeId = usePreviewStore((state) => state.setActivePreviewThemeId);
@@ -281,7 +138,7 @@ export function ThemeShowcase() {
               Premium Motion Aesthetics.
             </h2>
             <p className="text-muted/80 text-lg max-w-xl font-light">
-              Browse and preview studio-grade edge visualizer themes directly on the website.
+              Browse and preview all 20 studio-grade edge visualizer themes directly on the website.
             </p>
           </div>
           <div className="flex items-center gap-3 rounded-full border border-cyan-500/20 bg-cyan-500/[0.05] px-5 py-3 shadow-[0_0_20px_rgba(34,211,238,0.1)]">
@@ -294,7 +151,7 @@ export function ThemeShowcase() {
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {specificThemes.map((theme, idx) => (
+          {specificThemes.filter((theme) => !theme.isNew).map((theme, idx) => (
             <motion.div
               key={theme.id}
               initial={{ opacity: 0, y: 30 }}
@@ -339,9 +196,96 @@ export function ThemeShowcase() {
               </button>
 
               {/* Left Column: Text Content */}
-              <div className="flex w-full sm:w-5/12 flex-col justify-center pr-4 mb-6 sm:mb-0 transition-transform duration-500 group-hover:translate-x-2">
-                <p className="text-[10px] font-extrabold tracking-[0.2em] text-cyan-500/80 mb-3 uppercase transition-colors group-hover:text-cyan-400">{theme.category}</p>
-                <h4 className="text-3xl font-extrabold tracking-tight text-white mb-3 transition-all duration-300 group-hover:text-transparent group-hover:bg-clip-text group-hover:bg-gradient-to-r group-hover:from-white group-hover:to-cyan-200">{theme.name}</h4>
+              <div className="flex w-full min-w-0 sm:w-5/12 flex-col justify-center pr-4 mb-6 sm:mb-0 transition-transform duration-500 group-hover:translate-x-2">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <p className="text-[10px] font-extrabold tracking-[0.2em] text-cyan-500/80 uppercase transition-colors group-hover:text-cyan-400">{theme.category}</p>
+                </div>
+                <h3 className="text-3xl font-extrabold tracking-tight text-white mb-3 transition-all duration-300 group-hover:text-transparent group-hover:bg-clip-text group-hover:bg-gradient-to-r group-hover:from-white group-hover:to-cyan-200">{theme.name}</h3>
+                <p className="text-[15px] font-light text-muted/80 leading-relaxed pr-2 group-hover:text-white/90 transition-colors duration-300">{theme.description}</p>
+              </div>
+
+              {/* Right Column: Visualizer Box */}
+              <div className="relative flex-1 w-full min-h-[220px] bg-[#04060d] rounded-2xl border border-white/5 shadow-[inset_0_2px_30px_rgba(0,0,0,0.8)] overflow-hidden transition-all duration-500 group-hover:border-cyan-500/40 group-hover:shadow-[0_0_40px_rgba(34,211,238,0.2),inset_0_0_20px_rgba(34,211,238,0.05)]">
+                <div className="absolute inset-0">
+                  <theme.Preview active={hoveredTheme === theme.id} />
+                </div>
+                {/* Subtle glass reflection overlay */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.04] to-transparent transition-opacity group-hover:opacity-100 opacity-50" />
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* New Themes in v3.0.0 */}
+        <div className="mt-24 mb-12 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-t border-white/10 pt-14">
+          <div>
+            <p className="text-[11px] font-extrabold tracking-[0.25em] text-cyan-400 mb-3 uppercase">The Winter Update</p>
+            <h2 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+              New Themes in v3.0.0
+            </h2>
+            <p className="mt-2 text-base font-light text-muted/80 max-w-2xl">
+              Seven brand-new ambient edge themes built for v3.0.0 — click any card to preview live across your screen.
+            </p>
+          </div>
+          <span className="inline-flex w-fit items-center rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
+            7 New Presets
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {specificThemes.filter((theme) => theme.isNew).map((theme, idx) => (
+            <motion.div
+              key={theme.id}
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "-100px" }}
+              whileHover={{ scale: 1.015 }}
+              transition={{ duration: 0.5, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+              onMouseEnter={() => handleMouseEnter(theme.id)}
+              onMouseLeave={handleMouseLeave}
+              onClick={() => handleApply(theme)}
+              onKeyDown={(event) => handleCardKeyDown(event, theme)}
+              role="button"
+              tabIndex={0}
+              aria-label={`Preview and apply ${theme.name} theme`}
+              className={`group relative flex flex-col sm:flex-row cursor-pointer overflow-hidden rounded-[28px] border border-cyan-500/15 bg-[#0a0d16]/85 backdrop-blur-md p-6 sm:p-8 transition-all duration-500 hover:border-cyan-400/40 hover:shadow-[0_20px_60px_-15px_rgba(34,211,238,0.22)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:ring-offset-4 focus-visible:ring-offset-[#060913] ${theme.className}`}
+            >
+              {/* Premium Glow effect on hover */}
+              <div className="absolute -inset-[1px] -z-10 rounded-[28px] bg-gradient-to-r from-cyan-500/0 via-cyan-400/10 to-purple-500/0 opacity-0 transition-opacity duration-700 group-hover:opacity-100 blur-md" />
+
+              {/* Compare Button Toggle */}
+              <button
+                onClick={(e) => toggleCompare(e, theme.id)}
+                aria-pressed={compareList.includes(theme.id)}
+                aria-label={`${compareList.includes(theme.id) ? "Remove" : "Add"} ${theme.name} ${compareList.includes(theme.id) ? "from" : "to"} comparison`}
+                className={`absolute top-4 right-4 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider transition-all duration-300 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0d16] ${
+                  compareList.includes(theme.id) 
+                    ? "bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 opacity-100 shadow-[0_0_15px_rgba(34,211,238,0.3)]" 
+                    : "bg-white/5 text-white/50 border border-white/10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                {compareList.includes(theme.id) ? (
+                  <>
+                    <CheckCircle2 className="h-3 w-3" />
+                    Added
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-3 w-3" />
+                    Compare
+                  </>
+                )}
+              </button>
+
+              {/* Left Column: Text Content */}
+              <div className="flex w-full min-w-0 sm:w-5/12 flex-col justify-center pr-4 mb-6 sm:mb-0 transition-transform duration-500 group-hover:translate-x-2">
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <p className="text-[10px] font-extrabold tracking-[0.2em] text-cyan-500/80 uppercase transition-colors group-hover:text-cyan-400">{theme.category}</p>
+                  <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 text-[9px] font-extrabold tracking-widest text-cyan-300 uppercase">
+                    v3.0 New
+                  </span>
+                </div>
+                <h3 className="text-3xl font-extrabold tracking-tight text-white mb-3 transition-all duration-300 group-hover:text-transparent group-hover:bg-clip-text group-hover:bg-gradient-to-r group-hover:from-white group-hover:to-cyan-200">{theme.name}</h3>
                 <p className="text-[15px] font-light text-muted/80 leading-relaxed pr-2 group-hover:text-white/90 transition-colors duration-300">{theme.description}</p>
               </div>
 
