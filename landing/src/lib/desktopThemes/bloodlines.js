@@ -962,5 +962,386 @@ export function createBloodlines() {
 
   // --- Drawing --------------------------------------------------------------
 
-  return {};
+  function drawAura(context, frame) {
+    const { width, height, scale } = frame.layout;
+    const [base, core] = frame.palette;
+    const hazeColor = mix(base, core, 0.2);
+    const depth = HAZE_DEPTH * scale;
+    context.globalAlpha = frame.auraAlpha;
+    for (const edge of frame.layout.edges) {
+      let gradient;
+      context.beginPath();
+      if (edge === "bottom") {
+        gradient = context.createLinearGradient(0, height, 0, height - depth);
+        context.rect(0, height - depth, width, depth);
+      } else if (edge === "top") {
+        gradient = context.createLinearGradient(0, 0, 0, depth);
+        context.rect(0, 0, width, depth);
+      } else if (edge === "left") {
+        gradient = context.createLinearGradient(0, 0, depth, 0);
+        context.rect(0, 0, depth, height);
+      } else {
+        gradient = context.createLinearGradient(width, 0, width - depth, 0);
+        context.rect(width - depth, 0, depth, height);
+      }
+      gradient.addColorStop(0, rgba(hazeColor, 1));
+      gradient.addColorStop(0.5, rgba(hazeColor, 0.45));
+      gradient.addColorStop(1, rgba(hazeColor, 0));
+      context.fillStyle = gradient;
+      context.fill();
+    }
+
+    const poolColor = mix(base, core, 0.35);
+    const radius = POOL_RADIUS * scale;
+    for (const id of frame.layout.corners) {
+      const [cx, cy] = frame.cornerPoint(id);
+      const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      gradient.addColorStop(0, rgba(poolColor, 1));
+      gradient.addColorStop(0.45, rgba(poolColor, 0.4));
+      gradient.addColorStop(1, rgba(poolColor, 0));
+      context.fillStyle = gradient;
+      context.beginPath();
+      context.rect(cx === 0 ? 0 : cx - radius, cy === 0 ? 0 : cy - radius, radius, radius);
+      context.fill();
+    }
+  }
+
+  // Concentric bronze arc segments and ticks, rotating about one degree per
+  // second. Each ring's pattern repeats every quarter turn so it wraps
+  // seamlessly inside the corner's quadrant.
+  const RING_SEGMENTS = [
+    [[0.05, 0.42], [0.55, 0.8]],
+    [[0.12, 0.3], [0.4, 0.7], [0.82, 0.95]],
+    [[0.0, 0.25], [0.48, 0.62]],
+    [[0.2, 0.55], [0.7, 0.88]]
+  ];
+  const ARC_STEP = (3 * Math.PI) / 180;
+  const QUARTER = Math.PI / 2;
+
+  function drawAstrolabe(context, frame) {
+    const rings = frame.layout.budget.rings;
+    if (rings === 0 || frame.layout.corners.length === 0) return;
+    const { scale } = frame.layout;
+    context.strokeStyle = rgb(frame.astroColor);
+    context.lineWidth = frame.astroWidth;
+    context.globalAlpha = frame.astroAlpha;
+
+    const addArc = (cx, cy, r, a0, a1) => {
+      const steps = Math.max(1, Math.ceil((a1 - a0) / ARC_STEP));
+      for (let k = 0; k <= steps; k++) {
+        const a = a0 + ((a1 - a0) * k) / steps;
+        const [x, y] = frame.screen(cx + r * Math.cos(a), cy + r * Math.sin(a));
+        if (k === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+    };
+
+    context.beginPath();
+    for (const id of frame.layout.corners) {
+      const [cx, cy] = frame.unmirroredCorner(id);
+      const q0 = CORNERS[id].quadrant;
+      for (let ring = 0; ring < rings; ring++) {
+        const r = ASTROLABE_RINGS[ring] * scale;
+        const turn = rotation * (ring % 2 === 0 ? 1 : -0.7);
+        const shift = (((turn / QUARTER) % 1) + 1) % 1;
+        for (const [f0, f1] of RING_SEGMENTS[ring]) {
+          // Shifted segment, wrapped into [0, 1) of the quadrant.
+          let a = f0 + shift;
+          let b = f1 + shift;
+          if (a >= 1) { a -= 1; b -= 1; }
+          if (b <= 1) {
+            addArc(cx, cy, r, q0 + a * QUARTER, q0 + b * QUARTER);
+          } else {
+            addArc(cx, cy, r, q0 + a * QUARTER, q0 + QUARTER);
+            if (b - 1 > 0.01) addArc(cx, cy, r, q0, q0 + (b - 1) * QUARTER);
+          }
+        }
+      }
+    }
+    context.stroke();
+
+    if (!frame.layout.budget.ticks) return;
+    context.beginPath();
+    for (const id of frame.layout.corners) {
+      const [cx, cy] = frame.unmirroredCorner(id);
+      const q0 = CORNERS[id].quadrant;
+      const r = ASTROLABE_RINGS[1] * scale;
+      const tick = TICK_LENGTH * scale;
+      const shift = ((((rotation * -0.7) / QUARTER) % 1) + 1) % 1;
+      for (let t = 0; t < 18; t++) {
+        const f = (t / 18 + shift) % 1;
+        const a = q0 + (0.03 + 0.94 * f) * QUARTER;
+        const [x0, y0] = frame.screen(cx + r * Math.cos(a), cy + r * Math.sin(a));
+        const [x1, y1] = frame.screen(cx + (r + tick) * Math.cos(a), cy + (r + tick) * Math.sin(a));
+        context.moveTo(x0, y0);
+        context.lineTo(x1, y1);
+      }
+    }
+    context.stroke();
+  }
+
+  function drawBeds(context, frame) {
+    context.strokeStyle = rgb(frame.bedColor);
+    context.lineWidth = frame.bedWidth;
+    context.globalAlpha = frame.bedAlpha;
+    context.beginPath();
+    for (const channel of frame.layout.channels) {
+      traceWhole(context, channel);
+    }
+    context.stroke();
+  }
+
+  // One batched stroke per channel kind for a part of every stream:
+  // "full" (halos), "tail" / "head" (core), "crest" (molten filament).
+  function strokeStreams(context, frame, kind, part) {
+    const length = frame.streamLength[kind];
+    if (!(length > 1)) return;
+    const crest = Math.min(length * 0.3, 55 * frame.layout.scale);
+    let added = 0;
+    context.beginPath();
+    for (const channel of frame.layout.channels) {
+      if (channel.kind !== kind) continue;
+      forEachStream(channel, frame.layout.streamSpacing, length, (head) => {
+        let a = head - length;
+        let b = head;
+        if (part === "tail") b = head - length * 0.55;
+        else if (part === "head") a = head - length * 0.55;
+        else if (part === "crest") a = head - crest;
+        added += traceRange(context, channel, channel.phase, a, b);
+      });
+    }
+    if (added > 0) context.stroke();
+  }
+
+  function drawStreams(context, frame, kinds) {
+    const halos = frame.layout.budget.halos;
+    halos.forEach((pass) => {
+      for (const kind of kinds) {
+        const t = frame.tGlow * frame.weight[kind];
+        context.strokeStyle = rgb(frame.haloColor);
+        context.lineWidth = lerp(pass.width, t) * frame.layout.lineScale;
+        context.globalAlpha = lerp(pass.alpha, t);
+        strokeStreams(context, frame, kind, "full");
+      }
+    });
+    drawSurges(context, frame, true);
+
+    for (const kind of kinds) {
+      const t = frame.tCore * frame.weight[kind];
+      const width = lerp(CORE_WIDTH, t) * frame.layout.lineScale;
+      const alpha = lerp(CORE_ALPHA, t);
+      context.lineWidth = width;
+      context.strokeStyle = rgb(frame.tailColor);
+      context.globalAlpha = alpha * CORE_TAIL_RATIO;
+      strokeStreams(context, frame, kind, "tail");
+      context.strokeStyle = rgb(frame.headColor);
+      context.globalAlpha = alpha;
+      strokeStreams(context, frame, kind, "head");
+    }
+    drawSurges(context, frame, false);
+
+    for (const kind of kinds) {
+      const t = frame.tCrest * frame.weight[kind];
+      context.strokeStyle = rgb(frame.crestColor);
+      context.lineWidth = lerp(CREST_WIDTH, t) * frame.layout.lineScale;
+      context.globalAlpha = lerp(CREST_ALPHA, t);
+      strokeStreams(context, frame, kind, "crest");
+    }
+  }
+
+  // Heartbeat: a crimson-gold front racing outward from each primary
+  // channel's origin (bottom center when there is a bottom edge).
+  function drawSurges(context, frame, halo) {
+    const band = SURGE_BAND * frame.layout.scale;
+    for (const surge of surges) {
+      if (!surge.active) continue;
+      const fade = Math.pow(1 - surge.progress, 0.8) * surge.strength;
+      if (fade < 0.05) continue;
+      context.strokeStyle = rgb(frame.surgeColor);
+      if (halo) {
+        context.lineWidth = lerp(frame.layout.budget.halos[0].width, frame.tGlow) * frame.layout.lineScale;
+        context.globalAlpha = 0.05 + 0.1 * clamp01(fade);
+      } else {
+        context.lineWidth = lerp(CORE_WIDTH, clamp01(0.5 + 0.5 * fade)) * frame.layout.lineScale;
+        context.globalAlpha = CORE_ALPHA[1] * (0.35 + 0.65 * clamp01(fade));
+      }
+      let added = 0;
+      context.beginPath();
+      for (const channel of frame.layout.channels) {
+        if (channel.kind === "tributary") continue;
+        const travel = surge.progress * channel.span;
+        for (const front of [channel.origin - travel, channel.origin + travel]) {
+          const shifts = channel.closed ? [-channel.length, 0, channel.length] : [0];
+          for (const shift of shifts) {
+            added += traceRange(context, channel, channel.dist, front + shift - band, front + shift + band);
+          }
+        }
+      }
+      if (added > 0) context.stroke();
+    }
+  }
+
+  function drawSparks(context, frame) {
+    const buckets = new Map();
+    for (const spark of sparks) {
+      if (!spark.active) continue;
+      const t = spark.age / spark.life;
+      const envelope = smoothstep(0, 0.12, t) * (1 - smoothstep(0.35, 1, t));
+      const alpha = spark.peak * envelope * clamp(frame.glow, 0.7, 1.2);
+      if (alpha < GLINT_ALPHA[0]) continue;
+      const key = clamp(Math.round(alpha * 40) / 40, GLINT_ALPHA[0], GLINT_ALPHA[1]);
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(spark.x, spark.y, spark.radius);
+    }
+    context.fillStyle = rgb(frame.sparkColor);
+    for (const [alpha, items] of buckets) {
+      context.globalAlpha = alpha;
+      context.beginPath();
+      for (let i = 0; i < items.length; i += 3) {
+        context.moveTo(items[i] + items[i + 2], items[i + 1]);
+        context.arc(items[i], items[i + 1], items[i + 2], 0, Math.PI * 2);
+      }
+      context.fill();
+    }
+  }
+
+  function drawBloodlines(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+
+    if (!context || !(width > 0) || !(height > 0)) {
+      return;
+    }
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const currentLayout = ensureLayout(width, height, settings, mode);
+    const delta = getFrameDelta(time);
+    if (delta > 0) {
+      updateAudio(delta, smoothedLevel, audioBands, getMotionFactor(settings), currentLayout.scale);
+      updateSparks(delta, currentLayout, { density: getDensityFactor(settings) });
+    }
+    if (currentLayout.channels.length === 0) {
+      return;
+    }
+
+    const palette = getBloodlinesPalette(settings);
+    const [base, core, highlight] = palette;
+    const glow = getGlowFactor(settings);
+    const tGlow = clamp01(glow * (0.3 + 0.35 * fullness + 0.45 * bloom));
+    const tAstro = clamp01(glow * (0.3 + 0.3 * fullness + 0.4 * bloom));
+    const kinds = ["lead", "primary", "tributary"].filter((kind) => currentLayout.channels.some((channel) => channel.kind === kind));
+    const mirrorX = (x) => (currentLayout.mirrored ? width - x : x);
+    const unmirroredCorner = (id) => [id.endsWith("Right") ? width : 0, id.startsWith("bottom") ? height : 0];
+    const frame = {
+      layout: currentLayout,
+      palette,
+      glow,
+      tGlow,
+      tCore: clamp01(glow * (0.3 + 0.4 * fullness + 0.4 * bloom)),
+      tCrest: clamp01(glow * (0.25 + 0.35 * fullness + 0.4 * bloom + 0.2 * bandLevels.highs)),
+      auraAlpha: lerp(AURA_ALPHA, clamp01(glow * (0.25 + 0.3 * fullness + 0.55 * bloom))),
+      astroAlpha: lerp(ASTRO_ALPHA, tAstro),
+      astroWidth: lerp(ASTRO_WIDTH, tAstro) * currentLayout.lineScale,
+      bedAlpha: lerp(BED_ALPHA, clamp01(glow * (0.35 + 0.3 * fullness + 0.3 * bloom))),
+      bedWidth: lerp(BED_WIDTH, clamp01(0.5 * glow)) * currentLayout.lineScale,
+      astroColor: mix(highlight, base, 0.4),
+      bedColor: mix(base, highlight, 0.22),
+      haloColor: mix(base, core, 0.6),
+      tailColor: mix(base, core, 0.45),
+      headColor: mix(core, base, 0.18),  // velvet crimson, never neon red
+      crestColor: mix(highlight, core, 0.15),
+      surgeColor: mix(core, highlight, 0.35),
+      sparkColor: mix(highlight, WHITE, 0.2),
+      weight: {},
+      streamLength: {},
+      screen: (x, y) => [mirrorX(x), y],
+      unmirroredCorner,
+      cornerPoint: (id) => {
+        const [x, y] = unmirroredCorner(id);
+        return [mirrorX(x), y];
+      }
+    };
+    for (const kind of kinds) {
+      frame.weight[kind] = getKindWeight(kind);
+      frame.streamLength[kind] = frame.weight[kind] > 0.02 ? getStreamLength(currentLayout, kind) : 0;
+    }
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    drawAura(context, frame);
+    drawAstrolabe(context, frame);
+    drawBeds(context, frame);
+    drawStreams(context, frame, kinds);
+    drawSparks(context, frame);
+
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // Read-only diagnostics (used by tests).
+  function getBloodlinesSnapshot() {
+    return {
+      fullness,
+      ...bandLevels,
+      flowSpeed,
+      flowPos,
+      rotation,
+      bloom,
+      bloomTarget,
+      sparkle,
+      simTime,
+      surges: surges.filter((surge) => surge.active).map((surge) => ({ progress: surge.progress, strength: surge.strength })),
+      sparks: sparks.filter((spark) => spark.active).length
+    };
+  }
+
+  // Layout summary for a given configuration (used by tests).
+  function getBloodlinesLayout(settings = {}, width = 1920, height = 1080, performanceMode = "balanced") {
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const summary = buildLayout(width, height, settings, mode);
+    return {
+      edges: [...summary.edges],
+      corners: summary.corners.map((id) => {
+        const x = id.endsWith("Right") ? width : 0;
+        const screenId = !summary.mirrored ? id
+          : (id.endsWith("Right") ? id.replace("Right", "Left") : id.replace("Left", "Right"));
+        return { id: screenId, x: summary.mirrored ? width - x : x, y: id.startsWith("bottom") ? height : 0 };
+      }),
+      runs: summary.runs.map((run) => ({ ...run })),
+      streamSpacing: summary.streamSpacing,
+      channels: summary.channels.map((channel) => ({
+        kind: channel.kind,
+        run: channel.run,
+        closed: channel.closed,
+        length: channel.length,
+        xs: Array.from(channel.xs),
+        ys: Array.from(channel.ys),
+        phase: Array.from(channel.phase)
+      })),
+      primaries: summary.channels.filter((channel) => channel.kind !== "tributary").length,
+      tributaries: summary.channels.filter((channel) => channel.kind === "tributary").length,
+      forks: summary.forks.length / 2,
+      samples: summary.channels.reduce((sum, channel) => sum + channel.xs.length, 0)
+    };
+  }
+
+  return {
+    getBloodlinesAudioMultiplier,
+    getBloodlinesLayout,
+    getBloodlinesSnapshot,
+    drawBloodlines
+  };
 }
