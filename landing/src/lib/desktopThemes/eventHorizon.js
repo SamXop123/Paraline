@@ -524,5 +524,309 @@ export function createEventHorizon() {
 
   // 1. Deep gravitational halo: an elliptical radial gradient (circle scaled
   //    vertically) filling only the band within the halo reach.
-  return {};
+  function drawHalo(context, edge, shape, frame) {
+    const reachFromCenter = shape.haloReach - shape.centerDepth;
+    const radius = shape.rx * 1.7;
+    const sy = reachFromCenter / radius;
+    const cy = toY(edge, shape.centerDepth);
+    const yA = toY(edge, 0);
+    const yB = toY(edge, shape.haloReach);
+    const tEdge = -shape.centerDepth / reachFromCenter;
+    const tPeak = (shape.peak - shape.centerDepth) / reachFromCenter;
+    const [, mid, outer] = frame.palette;
+    context.save();
+    context.translate(toX(edge, edge.cx), cy);
+    context.scale(1, sy);
+    const gradient = context.createRadialGradient(0, 0, 0, 0, 0, radius);
+    const peakAt = Math.min(0.97, tPeak);
+    gradient.addColorStop(0, rgba(outer, 0.6));
+    gradient.addColorStop(Math.min(tEdge, peakAt - 0.01), rgba(mid, 0.85));
+    gradient.addColorStop(peakAt, rgba(mid, 1));
+    // An eased falloff: no visible edge where the glow ends.
+    for (const [f, mixAmount, alpha] of [[0.18, 0.3, 0.74], [0.4, 0.65, 0.46], [0.62, 1, 0.24], [0.8, 1, 0.1], [0.92, 1, 0.03]]) {
+      gradient.addColorStop(peakAt + (1 - peakAt) * f, rgba(mix(mid, outer, mixAmount), alpha));
+    }
+    gradient.addColorStop(1, rgba(outer, 0));
+    context.fillStyle = gradient;
+    context.globalAlpha = frame.haloAlpha;
+    context.beginPath();
+    const top = (Math.min(yA, yB) - cy) / sy;
+    const bottom = (Math.max(yA, yB) - cy) / sy;
+    context.rect(-edge.width * 2, top, edge.width * 4, bottom - top);
+    context.fill();
+    context.restore();
+  }
+
+  // 2. Lensing and accretion arcs: soft halo strokes, then crisp filaments.
+  function drawArcs(context, edge, shape, frame, filaments) {
+    const [core, mid, outer] = frame.palette;
+    const samples = frame.budget.samples;
+    for (const arc of shape.arcs) {
+      if (!filaments) {
+        frame.budget.halos.forEach((pass, index) => {
+          context.strokeStyle = arcGradient(context, edge, frame, arc.rx, arc.ry, shape.centerDepth,
+            mix(mid, outer, 0.3 + 0.5 * arc.tone), { shimmer: 0, ripples: 0.5 });
+          context.lineWidth = Math.min(pass.width * edge.lineScale * (0.9 + 0.2 * frame.lift), edge.extent * HALO_STROKE_CAP);
+          context.globalAlpha = clamp(lerp(pass.alpha, frame.glowLevel) * arc.strength * frame.glow * (1 + 0.35 * frame.flare),
+            HALO_STROKE_ALPHA[0], HALO_STROKE_ALPHA[1]);
+          context.beginPath();
+          traceEllipse(context, edge, arc.rx, arc.ry, shape.centerDepth, samples);
+          context.stroke();
+          void index;
+        });
+        continue;
+      }
+      context.strokeStyle = arcGradient(context, edge, frame, arc.rx, arc.ry, shape.centerDepth,
+        mix(core, mid, arc.tone), { shimmer: frame.shimmer, ripples: 1 });
+      context.lineWidth = clamp(arc.filament * edge.lineScale * (1 + 0.25 * frame.flare), FILAMENT_WIDTH[0], FILAMENT_WIDTH[1]);
+      context.globalAlpha = clamp((0.17 + 0.07 * frame.lift + 0.07 * frame.flare) * arc.strength * Math.pow(frame.glow, 0.5),
+        FILAMENT_ALPHA[0], FILAMENT_ALPHA[1]);
+      context.beginPath();
+      traceEllipse(context, edge, arc.rx, arc.ry, shape.centerDepth, samples);
+      context.stroke();
+    }
+  }
+
+  // Shockwave arcs expanding from the photon ring out past the accretion arcs.
+  function drawRippleArcs(context, edge, shape, frame) {
+    if (!frame.budget.rippleArcs || ripples.length === 0) return;
+    const outerArc = shape.arcs[shape.arcs.length - 1];
+    const maxPeak = Math.min(edge.extent - shape.haloHalf(22) - 1, outerArc ? outerArc.peak + edge.extent * 0.06 : shape.peak * 1.8);
+    const maxKx = outerArc ? outerArc.kx * 1.08 : 1.4;
+    const [, mid, outer] = frame.palette;
+    for (const ripple of ripples) {
+      const env = rippleEnvelope(ripple);
+      if (env < 0.02) continue;
+      const p = ripple.age / ripple.duration;
+      const q = 1 - (1 - p) * (1 - p);
+      const peak = shape.peak + (maxPeak - shape.peak) * q;
+      const rx = shape.rx * (1 + (maxKx - 1) * q);
+      const ry = peak - shape.centerDepth;
+      context.strokeStyle = arcGradient(context, edge, frame, rx, ry, shape.centerDepth, mix(mid, outer, 0.35), {});
+      context.lineWidth = Math.min(22 * edge.lineScale, edge.extent * HALO_STROKE_CAP * 0.65);
+      context.globalAlpha = clamp(0.24 * env * frame.glow, 0, RIPPLE_ALPHA_MAX);
+      context.beginPath();
+      traceEllipse(context, edge, rx, ry, shape.centerDepth, frame.budget.samples);
+      context.stroke();
+    }
+  }
+
+  // 3. The negative space of the hole: a whisper of dusk tint, clear at the
+  //    top curve, strongest in the middle and easing off toward the bezel so
+  //    the taskbar and anything under the dome stay legible.
+  function drawShadow(context, edge, shape, frame) {
+    const gradient = context.createLinearGradient(0, toY(edge, shape.peak), 0, toY(edge, 0));
+    const dusk = mix(OBSIDIAN, frame.palette[2], 0.22);
+    gradient.addColorStop(0, rgba(OBSIDIAN, 0));
+    gradient.addColorStop(0.3, rgba(dusk, 0.55));
+    gradient.addColorStop(0.58, rgba(dusk, 1));
+    gradient.addColorStop(0.82, rgba(dusk, 0.62));
+    gradient.addColorStop(1, rgba(dusk, 0.3));
+    context.fillStyle = gradient;
+    context.globalAlpha = frame.shadowAlpha;
+    context.beginPath();
+    traceEllipse(context, edge, shape.rx, shape.ry, shape.centerDepth, frame.budget.samples, 0);
+    context.closePath();
+    context.fill();
+  }
+
+  // 4. Photon ring: an understated rim and a soft bloom at rest; both flare
+  //    only on beat peaks.
+  function drawPhotonRing(context, edge, shape, frame) {
+    const [core] = frame.palette;
+    const ringColor = mix(core, WHITE, 0.35);
+    const ry = shape.ry + 0.6;
+    context.strokeStyle = arcGradient(context, edge, frame, shape.rx, ry, shape.centerDepth, core, { doppler: 0.7, ripples: 1.2 });
+    context.lineWidth = clamp((8.5 + 3 * frame.flare) * edge.lineScale, PHOTON_BLOOM[0], PHOTON_BLOOM[1]);
+    context.globalAlpha = clamp((0.075 + 0.1 * frame.flare) * Math.pow(frame.glow, 0.7), PHOTON_BLOOM_ALPHA[0], PHOTON_BLOOM_ALPHA[1]);
+    context.beginPath();
+    traceEllipse(context, edge, shape.rx, ry, shape.centerDepth, frame.budget.samples);
+    context.stroke();
+    context.strokeStyle = arcGradient(context, edge, frame, shape.rx, ry, shape.centerDepth, ringColor, { doppler: 0.7, ripples: 1.2 });
+    context.lineWidth = clamp((0.95 + 0.55 * frame.flare) * edge.lineScale, PHOTON_WIDTH[0], PHOTON_WIDTH[1]);
+    context.globalAlpha = clamp(0.22 + 0.1 * frame.lift + 0.4 * frame.flare, PHOTON_ALPHA[0], PHOTON_ALPHA[1]);
+    context.beginPath();
+    traceEllipse(context, edge, shape.rx, ry, shape.centerDepth, frame.budget.samples);
+    context.stroke();
+  }
+
+  function addSparkle(context, x, y, radius) {
+    const w = radius * 0.2;
+    context.moveTo(x, y - radius);
+    context.lineTo(x + w, y - w);
+    context.lineTo(x + radius, y);
+    context.lineTo(x + w, y + w);
+    context.lineTo(x, y + radius);
+    context.lineTo(x - w, y + w);
+    context.lineTo(x - radius, y);
+    context.lineTo(x - w, y - w);
+    context.closePath();
+  }
+
+  // 5. Orbital dust gliding along the accretion arcs (toward the bright
+  //    side), fading at the flanks; photon glints on treble transients.
+  function drawDust(context, edge, shape, frame, edgeIndex) {
+    const [core] = frame.palette;
+    const buckets = [[], [], [], []];
+    const motes = frame.budget.motes > 0 && shape.arcs.length ? getMotes(edge.screen, frame.budget.motes) : [];
+    for (const mote of motes) {
+      const arc = shape.arcs[shape.arcs.length > 1 ? 1 + (mote.arc % (shape.arcs.length - 1)) : 0];
+      const travel = (flow * mote.speed) / arc.rx;
+      let theta = (mote.theta - travel) % Math.PI;
+      if (theta < 0) theta += Math.PI;
+      const d = shape.centerDepth + (arc.ry + mote.offset) * Math.sin(theta);
+      if (d < 1) continue;
+      const height = d / arc.peak;
+      const flank = smoothstep(0.15, 0.6, height);
+      const doppler = DOPPLER_DIM + (1 - DOPPLER_DIM) * (0.5 + 0.5 * Math.cos(theta));
+      const twinkle = 0.5 + 0.5 * Math.sin(simTime * (1.1 + mote.seed * 2.3) + mote.seed * 40);
+      const lit = mote.seed > 0.55 ? sparkle : 0;
+      const alpha = clamp01(flank * doppler * (0.22 + 0.25 * frame.lift + 0.2 * twinkle + 0.5 * lit));
+      if (alpha < 0.03) continue;
+      const radius = clamp(mote.size * (1 + 0.35 * lit), MOTE_RADIUS[0], MOTE_RADIUS[1]);
+      buckets[Math.min(3, Math.floor(alpha * 4))].push(toX(edge, edge.cx + arc.rx * Math.cos(theta)), toY(edge, Math.min(d, edge.extent - radius)), radius);
+    }
+    context.fillStyle = rgba(mix(core, WHITE, 0.2), 1);
+    buckets.forEach((items, index) => {
+      if (items.length === 0) return;
+      context.globalAlpha = ((index + 1) / 4) * MOTE_PEAK_ALPHA * Math.pow(frame.glow, 0.3);
+      context.beginPath();
+      for (let i = 0; i < items.length; i += 3) {
+        context.moveTo(items[i] + items[i + 2], items[i + 1]);
+        context.arc(items[i], items[i + 1], items[i + 2], 0, Math.PI * 2);
+      }
+      context.fill();
+    });
+
+    // Glints belong to one edge each when both edges are on.
+    const mine = glints.filter((glint) => frame.edgeCount === 1 || (glint.edge < 0.5) === (edgeIndex === 0));
+    if (mine.length === 0) return;
+    context.fillStyle = rgba(mix(core, WHITE, 0.6), 1);
+    for (const glint of mine) {
+      const p = glint.age / glint.life;
+      const life = Math.sin(Math.PI * clamp01(p));
+      if (life < 0.05) continue;
+      const rx = glint.arc < 0 ? shape.rx : shape.arcs[0].rx;
+      const ry = glint.arc < 0 ? shape.ry + 0.6 : shape.arcs[0].ry;
+      const d = shape.centerDepth + ry * Math.sin(glint.theta);
+      if (d < 2) continue;
+      const radius = clamp(glint.size * edge.lineScale * (0.75 + 0.25 * life), GLINT_RADIUS[0], GLINT_RADIUS[1]);
+      context.globalAlpha = clamp(GLINT_PEAK_ALPHA * life, 0, GLINT_PEAK_ALPHA);
+      context.beginPath();
+      addSparkle(context, toX(edge, edge.cx + rx * Math.cos(glint.theta)), toY(edge, Math.min(d, edge.extent - radius)), radius);
+      context.fill();
+    }
+  }
+
+  function drawEventHorizon(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+    if (!context || !(width > 0) || !(height > 0)) return;
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const budget = BUDGETS[mode];
+    const motion = getMotionFactor(settings);
+    const react = getReactFactor(settings);
+    const delta = getFrameDelta(time);
+    if (delta > 0) updateAudio(delta, smoothedLevel, audioBands, motion, react, budget);
+
+    const edges = resolveEdges(settings, width, height);
+    if (edges.length === 0) return;
+
+    const glow = getGlowFactor(settings);
+    const lift = getLift();
+    const flare = getFlare();
+    const frame = {
+      budget,
+      palette: getEventHorizonPalette(settings),
+      glow,
+      lift,
+      flare,
+      glowLevel: clamp01(0.35 + 0.45 * lift + 0.2 * flare),
+      haloAlpha: clamp((0.09 + 0.08 * lift + 0.07 * flare) * Math.pow(glow, 0.8), HALO_ALPHA[0], HALO_ALPHA[1]),
+      shadowAlpha: clamp(0.14 + 0.05 * lift + 0.03 * flare, SHADOW_ALPHA[0], SHADOW_ALPHA[1]),
+      shimmer: budget.shimmer ? clamp01(0.18 + 0.5 * envelopes.mids * audible) : 0,
+      shimmerU: ((shimmerPhase % 1.3) + 1.3) % 1.3 - 0.15,
+      rippleBands: ripples.map((ripple) => {
+        const p = ripple.age / ripple.duration;
+        return { spread: 0.48 * (1 - (1 - p) * (1 - p)), gain: 1.4 * rippleEnvelope(ripple) };
+      }).filter((band) => band.gain > 0.02),
+      edgeCount: edges.length
+    };
+    const shapes = edges.map((edge) => shapeEdge(edge, budget, lift));
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+    context.globalCompositeOperation = "source-over";
+    context.lineCap = "round";
+    context.lineJoin = "round";
+
+    edges.forEach((edge, i) => drawHalo(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawArcs(context, edge, shapes[i], frame, false));
+    edges.forEach((edge, i) => drawRippleArcs(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawArcs(context, edge, shapes[i], frame, true));
+    edges.forEach((edge, i) => drawShadow(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawPhotonRing(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawDust(context, edge, shapes[i], frame, i));
+
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // --- Read-only diagnostics (tests) ----------------------------------------
+
+  function getEventHorizonSnapshot() {
+    return {
+      breath,
+      bass: bands.bass,
+      mids: bands.mids,
+      highs: bands.highs,
+      envelopes: { ...envelopes },
+      lift: getLift(),
+      flare: getFlare(),
+      beats,
+      sparkles,
+      sparkle,
+      flow,
+      simTime,
+      ripples: ripples.map((ripple) => ({ age: ripple.age, duration: ripple.duration, strength: ripple.strength })),
+      glints: glints.length
+    };
+  }
+
+  // Geometry for a configuration at a breathing level (1 = fully open).
+  function getEventHorizonLayout(settings = {}, width = 1920, height = 1080, performanceMode = "balanced", lift = 1) {
+    const budget = BUDGETS[performanceMode] || BUDGETS.balanced;
+    return resolveEdges(settings, width, height).map((edge) => {
+      const shape = shapeEdge(edge, budget, lift);
+      return {
+        screen: edge.screen,
+        extent: edge.extent,
+        centerX: toX(edge, edge.cx),
+        radius: edge.radius,
+        domePeak: shape.peak,
+        centerDepth: shape.centerDepth,
+        haloReach: shape.haloReach,
+        arcs: shape.arcs.map((arc) => ({ peak: arc.peak, rx: arc.rx, ry: arc.ry }))
+      };
+    });
+  }
+
+  return {
+    getEventHorizonAudioMultiplier,
+    getEventHorizonPalette,
+    getEventHorizonLayout,
+    getEventHorizonSnapshot,
+    drawEventHorizon
+  };
 }
