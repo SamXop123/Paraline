@@ -19,7 +19,7 @@ export default function Home() {
 
 
   return (
-    <>
+    <main className="flex flex-col">
       <div className="relative h-screen min-h-[750px] max-h-[1100px] w-full bg-[#060913] pt-20 lg:pt-24 overflow-hidden flex flex-col">
         {/* Subtle background glow */}
         <div className="absolute inset-0 bg-gradient-to-br from-cyan-500/10 via-[#060913] to-purple-500/10 z-0" />
@@ -154,23 +154,28 @@ export default function Home() {
                   className="absolute top-1/2 -left-10 w-[120%] h-[150%] -translate-y-1/2 bg-cyan-500/20 blur-[120px] -z-10 rounded-full" 
                 />
                 
-                {["AUDIO", "REACTIVE", "DESKTOP", "MOTION"].map((word, idx) => (
-                  <motion.div key={word} className="overflow-hidden pb-1">
-                    <motion.h1 
-                      variants={{
-                        hidden: { y: 100, opacity: 0, rotateX: 30 },
-                        visible: { y: 0, opacity: 1, rotateX: 0, transition: { type: "spring", stiffness: 80, damping: 15 } }
-                      }}
-                      className={`text-[3.5rem] sm:text-[4rem] lg:text-[5rem] leading-[0.95] font-extrabold tracking-tight uppercase drop-shadow-2xl origin-bottom ${
-                        idx === 1 
-                          ? "text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-500" 
-                          : "text-white/95"
-                      }`}
-                    >
-                      {word}
-                    </motion.h1>
-                  </motion.div>
-                ))}
+                <h1>
+                  <span className="sr-only">
+                    Paraline: audio-reactive desktop visualizer and synced Desktop Lyrics for Windows 10 and 11
+                  </span>
+                  {["AUDIO", "REACTIVE", "DESKTOP", "MOTION"].map((word, idx) => (
+                    <span key={word} aria-hidden="true" className="block overflow-hidden pb-1">
+                      <motion.span
+                        variants={{
+                          hidden: { y: 100, opacity: 0, rotateX: 30 },
+                          visible: { y: 0, opacity: 1, rotateX: 0, transition: { type: "spring", stiffness: 80, damping: 15 } }
+                        }}
+                        className={`block text-[3.5rem] sm:text-[4rem] lg:text-[5rem] leading-[0.95] font-extrabold tracking-tight uppercase drop-shadow-2xl origin-bottom ${
+                          idx === 1
+                            ? "text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-500"
+                            : "text-white/95"
+                        }`}
+                      >
+                        {word}
+                      </motion.span>
+                    </span>
+                  ))}
+                </h1>
               </motion.div>
             </motion.div>
 
@@ -218,7 +223,7 @@ export default function Home() {
                 </div>
                 
                 <div className="flex flex-col justify-center relative z-10">
-                  <h4 className="text-xl md:text-2xl font-bold text-white mb-1 tracking-tight drop-shadow-md">Ultra-Low Latency</h4>
+                  <p className="text-xl md:text-2xl font-bold text-white mb-1 tracking-tight drop-shadow-md">Ultra-Low Latency</p>
                   <p className="text-sm font-medium text-cyan-200/70 group-hover:text-cyan-200 transition-colors">High-speed WASAPI loopback</p>
                 </div>
               </div>
@@ -283,9 +288,9 @@ export default function Home() {
                     className="absolute -right-20 -top-20 w-48 h-48 bg-[#ff8c42] blur-[60px] rounded-full group-hover:bg-[#ffaa66] transition-colors duration-500" 
                   />
                   
-                  <h4 className="text-4xl lg:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-[#ffcfb3] to-[#ff8c42] mb-1.5 relative z-10 tracking-tighter drop-shadow-lg">
+                  <p className="text-4xl lg:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-[#ffcfb3] to-[#ff8c42] mb-1.5 relative z-10 tracking-tighter drop-shadow-lg">
                     Fluid
-                  </h4>
+                  </p>
                   <p className="text-xs font-extrabold text-[#ff8c42]/80 tracking-[0.2em] uppercase relative z-10 group-hover:text-[#ffaa66] transition-colors">motion physics</p>
                 </div>
               </motion.div>
@@ -340,7 +345,7 @@ export default function Home() {
                <div className="h-[1px] w-16 bg-gradient-to-l from-transparent to-cyan-500/50" />
             </motion.div>
 
-            <motion.h3 
+            <motion.p 
               variants={{
                 hidden: { opacity: 0, y: 30, filter: "blur(10px)" },
                 visible: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: 1, ease: [0.16, 1, 0.3, 1] } }
@@ -349,9 +354,9 @@ export default function Home() {
             >
               Most visualizers are designed to grab attention.<br className="hidden md:block"/> 
               Paraline was built to do something more interesting:
-            </motion.h3>
+            </motion.p>
             
-            <motion.h3 
+            <motion.h2 
               variants={{
                 hidden: { opacity: 0, y: 40, scale: 0.95, filter: "blur(20px)" },
                 visible: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", transition: { duration: 1.2, ease: [0.16, 1, 0.3, 1] } }
@@ -359,13 +364,13 @@ export default function Home() {
               className="text-4xl md:text-5xl lg:text-[5.5rem] font-extrabold tracking-tighter leading-[1.1] relative"
             >
               {/* Subtle text glow behind the main text */}
-              <span className="absolute inset-0 blur-2xl text-cyan-500/30">
+              <span aria-hidden="true" className="absolute inset-0 blur-2xl text-cyan-500/30">
                 Make the desktop feel alive,<br className="hidden lg:block"/> without making it feel loud.
               </span>
               <span className="relative text-transparent bg-clip-text bg-gradient-to-b from-white via-white to-cyan-400 drop-shadow-2xl">
                 Make the desktop feel alive,<br className="hidden lg:block"/> without making it feel loud.
               </span>
-            </motion.h3>
+            </motion.h2>
           </motion.div>
         </div>
       </section>
@@ -445,6 +450,6 @@ export default function Home() {
           </div>
         </div>
       </section>
-    </>
+    </main>
   );
 }
