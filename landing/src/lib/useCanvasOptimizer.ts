@@ -4,7 +4,8 @@ export interface OptimizedCanvasOptions {
   canvas: HTMLCanvasElement;
   onRender: (ctx: CanvasRenderingContext2D, width: number, height: number, deltaTime: number, time: number) => void;
   onResize?: (width: number, height: number, dpr: number) => void;
-  active?: boolean;
+  /** A boolean, or a getter read every frame (lets hover change pacing without remounting). */
+  active?: boolean | (() => boolean);
   idleFps?: number; // default: 30 fps
 }
 
@@ -31,6 +32,7 @@ export function setupOptimizedCanvas({
   let isTabVisible = typeof document !== "undefined" ? !document.hidden : true;
   let lastTime = performance.now();
   let lastFrameTime = 0;
+  const isActive = typeof active === "function" ? active : () => active;
   let elapsedVirtualTime = 0;
 
   let currentWidth = 0;
@@ -80,7 +82,7 @@ export function setupOptimizedCanvas({
     }
 
     // Frame rate pacing: throttle unhovered cards to idleFps (~30 FPS)
-    const targetInterval = active ? 0 : 1000 / idleFps;
+    const targetInterval = isActive() ? 0 : 1000 / idleFps;
     if (targetInterval > 0 && now - lastFrameTime < targetInterval) {
       animationFrameId = requestAnimationFrame(renderLoop);
       return;
