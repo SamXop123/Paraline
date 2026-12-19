@@ -16,6 +16,7 @@ import {
   Play,
   Pause,
 } from "lucide-react";
+import { DownloadButton } from "@/components/DownloadButton";
 
 type LyricsStyleId =
   | "kineticPop"
@@ -640,6 +641,55 @@ export default function LyricsPage() {
           </div>
         </motion.section>
 
+        {/* Feature Architecture Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-20">
+          {FEATURE_CARDS.map((card, idx) => (
+            <motion.div
+              key={card.title}
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "-60px" }}
+              transition={{ duration: 0.5, delay: idx * 0.06 }}
+              className="rounded-3xl border border-white/10 bg-[#0a0d16]/75 p-7 backdrop-blur-xl hover:border-cyan-500/30 transition-all"
+            >
+              <div className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border mb-5 ${card.accent}`}>
+                <card.icon className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg font-bold text-white mb-2.5">{card.title}</h3>
+              <p className="text-sm font-light text-white/60 leading-relaxed">{card.description}</p>
+            </motion.div>
+          ))}
+        </div>
+        {/* Bottom CTA */}
+        <div className="flex flex-col md:flex-row items-center justify-between gap-6 rounded-[32px] border border-cyan-500/20 bg-gradient-to-r from-cyan-500/[0.06] via-[#0a0d16] to-purple-500/[0.06] p-8 sm:p-12">
+          <div>
+            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-cyan-400 mb-2">
+              <Monitor className="w-4 h-4" />
+              Included in Paraline v3.0.0
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-bold text-white mb-2">
+              Ready to add live lyrics to your desktop?
+            </h2>
+            <p className="text-sm sm:text-base font-light text-white/60 max-w-xl">
+              Download Paraline for Windows 10/11, open Settings → Lyrics, or press Ctrl+Alt+L anytime.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <DownloadButton
+              location="lyrics-cta"
+              className="px-8 py-4 rounded-full bg-white text-black hover:bg-white/90 font-bold text-xs uppercase tracking-widest transition-all"
+              variant="primary"
+            >
+              Download v3.0.0
+            </DownloadButton>
+            <Link
+              href="/settings"
+              className="px-7 py-4 rounded-full border border-white/15 bg-white/5 text-xs font-bold uppercase tracking-widest text-white hover:bg-white/10 transition-all"
+            >
+              All Settings
+            </Link>
+          </div>
+        </div>
       </div>
     </main>
   );
