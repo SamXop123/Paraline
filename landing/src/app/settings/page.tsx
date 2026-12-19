@@ -52,9 +52,16 @@ const initialGroups: SettingGroup[] = [
     icon: Sliders,
     settings: [
       { 
+        id: "desktop-lyrics-section", 
+        name: "Desktop Lyrics Overlay", 
+        badge: "New in v3.0.0", 
+        description: "Sync live Spotify and Windows media lyrics behind open app windows with 5 kinetic styles, audio-reactive beat glow, ±3000ms sync offset, pause auto-hide, and Ctrl+Alt+L hotkey.", 
+        options: ["5 Typography Styles", "Behind-Apps Layering", "Sync Offset", "Pause Auto-Hide", "Ctrl+Alt+L"] 
+      },
+      { 
         id: "multi-monitor-tweaks", 
         name: "Multi-Monitor Architecture", 
-        badge: "Coming in v2.7.0", 
+        badge: "Multi-Display Engine", 
         description: "Configure multi-display setups with true hardware resolution and refresh rate detection (e.g. 1920×1080 @ 144Hz), desk symmetry mirroring, unbroken panoramic edge suppression, and custom display targeting.", 
         options: ["All Displays", "Desk Symmetry", "Panoramic Span", "Display Split Theme", "Custom Selection", "True Resolution & Refresh Rate"] 
       },
@@ -69,7 +76,7 @@ export default function SettingsPage() {
   const [dualEnabled, setDualEnabled] = useState(true);
   const [secondaryOpacity, setSecondaryOpacity] = useState(0.7);
 
-  // Multi-Monitor showcase interactive state (v2.7.0)
+  // Multi-Monitor showcase interactive state
   const [multiMonitorMode, setMultiMonitorMode] = useState<"panoramic" | "symmetry" | "custom">("panoramic");
   const [display1Enabled, setDisplay1Enabled] = useState(true);
   const [display2Enabled, setDisplay2Enabled] = useState(true);
@@ -159,7 +166,7 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        {/* Multi-Monitor Architecture Spotlight Section (v2.7.0 Feature) */}
+        {/* Multi-Monitor Architecture Spotlight Section */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -175,10 +182,10 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-[10px] font-bold tracking-widest uppercase shadow-[0_0_12px_rgba(6,182,212,0.25)]">
                   <Monitor className="w-3 h-3 text-cyan-400" />
-                  Upcoming in v2.7.0
+                  Multi-Display Engine
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/10 text-white/60 text-[9px] font-bold uppercase tracking-wider">
-                  Multi-Display Engine
+                  Panoramic &amp; Symmetry
                 </span>
               </div>
 
@@ -193,15 +200,15 @@ export default function SettingsPage() {
 
               {/* Mode Selection Pills */}
               <div className="flex flex-wrap gap-1.5 max-w-xl">
-                {[
+                {([
                   { id: "panoramic", label: "Panoramic Span" },
                   { id: "symmetry", label: "Desk Symmetry" },
                   { id: "custom", label: "Custom Selection" }
-                ].map((mode) => (
+                ] as const).map((mode) => (
                   <button
                     key={mode.id}
                     type="button"
-                    onClick={() => setMultiMonitorMode(mode.id as any)}
+                    onClick={() => setMultiMonitorMode(mode.id)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-200 border ${
                       multiMonitorMode === mode.id
                         ? "bg-cyan-500/20 border-cyan-400/50 text-cyan-300 shadow-[0_0_10px_rgba(6,182,212,0.2)]"
