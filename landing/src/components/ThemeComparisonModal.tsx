@@ -98,7 +98,10 @@ export function ThemeComparisonModal({ isOpen, onClose, compareList, triggerRef 
       case "high":
       case "bold":
       case "dynamic":
+      case "vivid":
         return "border-purple-500/30 bg-purple-500/10 text-purple-400";
+      case "warm":
+        return "border-amber-500/30 bg-amber-500/10 text-amber-300";
       default:
         return "border-white/20 bg-white/5 text-white/70";
     }
