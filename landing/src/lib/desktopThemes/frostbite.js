@@ -1189,5 +1189,574 @@ export function createFrostbite() {
 
   // --- Styles -----------------------------------------------------------------
 
-  return {};
+  function getStyles(palette, glow, budget) {
+    const key = `${palette.haze}|${palette.vein}|${palette.light}|${glow}|${budget.halos.length}`;
+    if (key === styleCacheKey) return styleCacheValue;
+    const glowAlpha = Math.pow(glow, 0.8);
+    styleCacheKey = key;
+    styleCacheValue = {
+      key,
+      haze: palette.haze,
+      halo: rgb(mix(palette.vein, palette.haze, 0.3)),
+      haloPasses: budget.halos.map((pass) => ({ width: pass.width * (0.8 + 0.2 * glow), alpha: pass.alpha * glowAlpha })),
+      cores: CORE_LIGHT.map((tones) => tones.map((t) => rgb(mix(palette.vein, palette.light, t)))),
+      light: rgb(mix(palette.light, WHITE, 0.35)),
+      glint: rgb(mix(palette.light, WHITE, 0.6)),
+      hazeAlpha: Math.min(0.06, 0.04 * Math.pow(glow, 0.7))
+    };
+    return styleCacheValue;
+  }
+
+  // --- Drawing --------------------------------------------------------------
+
+  // Adds the part of each group segment in [lo, hi) whose reveal value lies
+  // in the window [wa, wb].
+  function traceGroup(context, group, lo, hi, wa, wb) {
+    const { X1, Y1, X2, Y2, T0, T1 } = group;
+    let added = 0;
+    for (let i = lo; i < hi; i++) {
+      const t0 = T0[i];
+      const t1 = T1[i];
+      if (t0 >= wb || t1 < wa) continue;
+      const span = t1 - t0;
+      let f0 = 0;
+      let f1 = 1;
+      if (span > 1e-9) {
+        if (t0 < wa) f0 = (wa - t0) / span;
+        if (t1 > wb) f1 = (wb - t0) / span;
+      }
+      if (f1 - f0 < 1e-3) continue;
+      const x1 = X1[i];
+      const y1 = Y1[i];
+      const dx = X2[i] - x1;
+      const dy = Y2[i] - y1;
+      context.moveTo(x1 + dx * f0, y1 + dy * f0);
+      context.lineTo(x1 + dx * f1, y1 + dy * f1);
+      added += 1;
+    }
+    return added;
+  }
+
+  // Index range of a group that can hold segments revealed in [wa, wb].
+  function windowRange(group, wa, wb, minIndex = 0) {
+    const lo = Math.max(minIndex, wa === -Infinity ? 0 : upperBound(group.T1, wa - 1e-7));
+    const hi = wb >= 1 ? group.T1.length : upperBound(group.T1, wb + group.maxSpan);
+    return [lo, hi];
+  }
+
+  function strokeGroup(context, group, wa, wb, minIndex, maxIndex) {
+    let [lo, hi] = windowRange(group, wa, wb, minIndex);
+    if (maxIndex !== undefined) hi = Math.min(hi, maxIndex);
+    if (hi <= lo) return 0;
+    context.beginPath();
+    const added = traceGroup(context, group, lo, hi, wa, wb);
+    if (added > 0) context.stroke();
+    stroked += added;
+    return added;
+  }
+
+  // The frost body (halos then crisp crystals) for reveal window [wa, wb],
+  // limited to group indices [band b0 end, band b1 end) when bands are given.
+  function drawBody(context, L, styles, alpha, wa, wb, b0, b1) {
+    const lineScale = L.lineScale;
+    const range = (group) => [b0 === undefined ? 0 : group.bandIndex[b0], b1 === undefined ? undefined : group.bandIndex[b1]];
+    context.strokeStyle = styles.halo;
+    for (const pass of styles.haloPasses) {
+      for (const group of L.groups) {
+        if (group.cls === BARB) continue;
+        context.lineWidth = CLASS_WIDTH[group.cls] * lineScale * pass.width;
+        context.globalAlpha = clamp01(pass.alpha * CLASS_ALPHA[group.cls] * TONE_ALPHA[group.tone] * alpha);
+        const [lo, hi] = range(group);
+        strokeGroup(context, group, wa, wb, lo, hi);
+      }
+    }
+    for (const group of L.groups) {
+      context.strokeStyle = styles.cores[group.cls][group.tone];
+      context.lineWidth = CLASS_WIDTH[group.cls] * lineScale;
+      context.globalAlpha = clamp01(CLASS_ALPHA[group.cls] * TONE_ALPHA[group.tone] * alpha);
+      const [lo, hi] = range(group);
+      strokeGroup(context, group, wa, wb, lo, hi);
+    }
+  }
+
+  function drawFringe(context, L, styles, alpha) {
+    const data = L.fringe;
+    if (data.length === 0) return;
+    context.strokeStyle = styles.cores[FRINGE][0];
+    context.lineWidth = CLASS_WIDTH[FRINGE] * L.lineScale;
+    context.globalAlpha = clamp01(CLASS_ALPHA[FRINGE] * alpha);
+    context.beginPath();
+    for (let i = 0; i < data.length; i += 4) {
+      context.moveTo(data[i], data[i + 1]);
+      context.lineTo(data[i + 2], data[i + 3]);
+    }
+    context.stroke();
+  }
+
+  // Faint frozen haze behind the deeper sites: patches whose band is in
+  // [b0, b1), or (no bands) whose reveal value is below g.
+  function drawHaze(context, L, styles, alpha, b0, b1, g) {
+    const data = L.patches;
+    for (let i = 0, j = 0; i < data.length; i += PATCH_STRIDE, j++) {
+      if (b0 !== undefined ? (L.patchBand[j] < b0 || L.patchBand[j] >= b1) : data[i + 4] > g) continue;
+      const x = data[i];
+      const y = data[i + 1];
+      const r = data[i + 2];
+      const gradient = context.createRadialGradient(x, y, 0, x, y, r);
+      gradient.addColorStop(0, rgba(styles.haze, 1));
+      gradient.addColorStop(0.45, rgba(styles.haze, 0.4));
+      gradient.addColorStop(1, rgba(styles.haze, 0));
+      context.fillStyle = gradient;
+      context.globalAlpha = clamp01(styles.hazeAlpha * data[i + 3] * alpha);
+      context.beginPath();
+      context.rect(Math.max(0, x - r), Math.max(0, y - r), Math.min(L.width, x + r) - Math.max(0, x - r), Math.min(L.height, y + r) - Math.max(0, y - r));
+      context.fill();
+    }
+  }
+
+  // --- Bitmap cache -------------------------------------------------------------
+
+  function createCanvas(width, height) {
+    try {
+      if (typeof document !== "undefined" && document && typeof document.createElement === "function") {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+      }
+      if (typeof OffscreenCanvas === "function") {
+        return new OffscreenCanvas(width, height);
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
+  function deviceScaleOf(context) {
+    if (typeof context.getTransform === "function") {
+      try {
+        const m = context.getTransform();
+        const s = m ? Math.hypot(m.a, m.b) : NaN;
+        if (Number.isFinite(s) && s > 0.25) return Math.min(4, s);
+      } catch (error) {
+        return 1;
+      }
+    }
+    return 1;
+  }
+
+  function makeSurface(previous, W, H) {
+    const canvas = previous ? previous.canvas : createCanvas(W, H);
+    const ctx = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    if (!ctx) return null;
+    if (canvas.width !== W) canvas.width = W;
+    if (canvas.height !== H) canvas.height = H;
+    return { canvas, ctx };
+  }
+
+  function resetSurface(surface, c) {
+    const ctx = surface.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, c.W, c.H);
+    ctx.setTransform(c.ds, 0, 0, c.ds, 0, 0);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowBlur = 0;
+  }
+
+  function bake(surface, c, L, styles, b0, b1) {
+    if (b1 <= b0) return;
+    const before = stroked;
+    const ctx = surface.ctx;
+    ctx.setTransform(c.ds, 0, 0, c.ds, 0, 0);
+    drawHaze(ctx, L, styles, 1, b0, b1);
+    drawBody(ctx, L, styles, 1, -Infinity, Infinity, b0, b1);
+    ctx.globalAlpha = 1;
+    stroked = before;
+    bakes += 1;
+  }
+
+  // Edge strips (device px, no overlaps) that hold all the frost.
+  function computeStrips(L, ds, W, H) {
+    const R = Math.min(Math.ceil((L.maxReach + 8 * L.scale) * ds), Math.floor(Math.min(W, H) / 2));
+    const { top, bottom, left, right } = L.active;
+    const strips = [];
+    if (top) strips.push([0, 0, W, R]);
+    if (bottom) strips.push([0, H - R, W, R]);
+    const y0 = top ? R : 0;
+    const y1 = bottom ? H - R : H;
+    if (left && y1 > y0) strips.push([0, y0, R, y1 - y0]);
+    if (right && y1 > y0) strips.push([W - R, y0, R, y1 - y0]);
+    return strips;
+  }
+
+  function getCache(context, L, styles) {
+    if (cacheFailed) return null;
+    const ds = deviceScaleOf(context);
+    const W = Math.max(1, Math.ceil(L.width * ds));
+    const H = Math.max(1, Math.ceil(L.height * ds));
+    const key = `${layoutKey}|${styles.key}|${W}x${H}|${ds}`;
+    if (cache && cache.key === key) return cache;
+    const base = makeSurface(cache && cache.base, W, H);
+    const lower = base ? makeSurface(cache && cache.lower, W, H) : null;
+    if (!base || !lower) {
+      cacheFailed = true;
+      cache = null;
+      return null;
+    }
+    cache = { key, ds, W, H, base, lower, bB: 0, bL: 0, lowerReady: false, strips: computeStrips(L, ds, W, H) };
+    resetSurface(base, cache);
+    drawFringe(base.ctx, L, styles, 1);
+    base.ctx.globalAlpha = 1;
+    rebuilds += 1;
+    return cache;
+  }
+
+  // Keep base = bands [0, bB) fully grown, with lower = [0, bL) a few bands
+  // behind as a checkpoint. At most one band is baked per frame (anything
+  // above bB is drawn live meanwhile), so growth never causes a long frame.
+  // Thawing copies the checkpoint back; if the frost thaws past the
+  // checkpoint, the checkpoint is rebuilt a band per frame first.
+  function syncCache(c, L, styles, g) {
+    const want = clamp(Math.floor(g * BANDS + 1e-6), 0, BANDS);
+    const checkpoint = Math.max(0, want - CHECKPOINT_BANDS);
+    if (!c.lowerReady && want <= c.bB) {
+      // The checkpoint is set up on a frame with no other baking to do.
+      resetSurface(c.lower, c);
+      drawFringe(c.lower.ctx, L, styles, 1);
+      c.lower.ctx.globalAlpha = 1;
+      c.lowerReady = true;
+      c.bL = 0;
+      return;
+    }
+    if (c.lowerReady && want < c.bB - 1 && c.bL <= want && c.bL >= checkpoint - 1) {
+      const ctx = c.base.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, c.W, c.H);
+      ctx.drawImage(c.lower.canvas, 0, 0);
+      c.bB = c.bL;
+      rebuilds += 1;
+      return;
+    }
+    if (c.lowerReady && c.bL > want) {
+      resetSurface(c.lower, c);
+      drawFringe(c.lower.ctx, L, styles, 1);
+      c.bL = 0;
+      return;
+    }
+    if (want > c.bB) {
+      const next = Math.min(want, c.bB + BAKES_PER_FRAME);
+      bake(c.base, c, L, styles, c.bB, next);
+      c.bB = next;
+      return;
+    }
+    const target = Math.max(0, Math.min(c.bB, want) - CHECKPOINT_BANDS);
+    if (c.lowerReady && c.bL < target) {
+      bake(c.lower, c, L, styles, c.bL, c.bL + 1);
+      c.bL += 1;
+    }
+  }
+
+  function blit(context, c, alpha) {
+    context.globalAlpha = clamp01(alpha);
+    for (const [sx, sy, sw, sh] of c.strips) {
+      context.drawImage(c.base.canvas, sx, sy, sw, sh, sx / c.ds, sy / c.ds, sw / c.ds, sh / c.ds);
+    }
+  }
+
+  // --- Live layers ----------------------------------------------------------
+
+  function strokeLight(context, L, wa, wb, widthScale, alpha, classes) {
+    for (const group of L.groups) {
+      if (!classes.includes(group.cls)) continue;
+      context.lineWidth = CLASS_WIDTH[group.cls] * L.lineScale * widthScale;
+      context.globalAlpha = clamp01(alpha * TONE_ALPHA[group.tone]);
+      strokeGroup(context, group, wa, wb, 0);
+    }
+  }
+
+  // The growing front glints, and on a beat the frost flares out ahead of
+  // it, fading back as the surge passes.
+  function drawFront(context, frame) {
+    const { layout: L, styles } = frame;
+    context.strokeStyle = styles.light;
+    if (frame.frontAlpha > 0.02) {
+      strokeLight(context, L, growth - FRONT_SPAN, growth, 1, frame.frontAlpha, [STEM]);
+    }
+    const end = visibleEnd();
+    if (end > growth + 1e-4 && frame.surgeAlpha > 0.02) {
+      strokeLight(context, L, growth, end, 1.1, frame.surgeAlpha, [STEM]);
+    }
+  }
+
+  // Light running out through the crystals from the frame.
+  function drawPulses(context, frame) {
+    const { layout: L, styles } = frame;
+    const end = visibleEnd();
+    context.strokeStyle = styles.light;
+    let drawn = 0;
+    for (const pulse of pulses) {
+      if (!pulse.active || drawn >= L.budget.maxPulses) continue;
+      const fade = pulse.strength * (1 - smoothstep(end * 0.85, end + PULSE_TAIL, pulse.front));
+      if (fade < 0.02) continue;
+      drawn += 1;
+      const head = Math.min(end, pulse.front);
+      const tail = pulse.front - PULSE_TAIL;
+      const neck = pulse.front - PULSE_TAIL * 0.35;
+      // The light runs along the ribs (the bloom lights the side branches).
+      if (L.budget.pulseHalo) {
+        strokeLight(context, L, tail, head, 3.6, 0.18 * fade * frame.glowAlpha, [STEM]);
+      }
+      strokeLight(context, L, neck, head, 1.6, 0.9 * fade, [STEM]);
+    }
+  }
+
+  // 4-point crystalline highlight.
+  function addSparkle(context, x, y, radius) {
+    const w = radius * 0.18;
+    context.moveTo(x, y - radius);
+    context.lineTo(x + w, y - w);
+    context.lineTo(x + radius, y);
+    context.lineTo(x + w, y + w);
+    context.lineTo(x, y + radius);
+    context.lineTo(x - w, y + w);
+    context.lineTo(x - radius, y);
+    context.lineTo(x - w, y - w);
+    context.closePath();
+  }
+
+  const glintBuckets = Array.from({ length: GLINT_BUCKETS }, () => []);
+
+  // Tips, forks and meeting points: a slow twinkle, treble shimmer, a flash
+  // where the light passes, and glints along the front on a beat.
+  function drawGlints(context, frame) {
+    const L = frame.layout;
+    const glints = L.glints;
+    const end = visibleEnd();
+    for (const bucket of glintBuckets) bucket.length = 0;
+    for (let i = 0; i < glints.length; i += GLINT_STRIDE) {
+      const t = glints[i + 2];
+      if (t > end) continue;
+      const kind = glints[i + 3];
+      const seed = glints[i + 4];
+      const seed2 = glints[i + 5];
+      const twinkle = Math.pow(0.5 + 0.5 * Math.sin(simTime * (0.5 + 0.9 * seed) + seed * 40), 8);
+      let lit = 0;
+      for (const pulse of pulses) {
+        if (!pulse.active) continue;
+        const offset = Math.abs(pulse.front - t);
+        if (offset < PULSE_TAIL) lit = Math.max(lit, pulse.strength * (1 - offset / PULSE_TAIL));
+      }
+      const atFront = end - t < 0.03 ? 1 - (end - t) / 0.03 : 0;
+      const intensity = clamp01(
+        0.12 * twinkle * (kind === 0 ? 0.6 : 1) +
+        frame.shimmer * 0.5 * (seed2 > 0.4 ? 1 : 0.3) * (0.6 + 0.4 * Math.sin(simTime * 9 * (0.6 + seed) + seed2 * 20)) +
+        sparkle * 0.4 * (seed2 > 0.55 ? 1 : 0) +
+        0.6 * lit +
+        0.5 * (surge + 0.5 * flash) * atFront * (seed2 > 0.3 ? 1 : 0)
+      );
+      if (intensity < frame.glintThreshold) continue;
+      const radius = (0.9 + 1.0 * seed) * L.lineScale * (0.7 + 0.6 * intensity);
+      glintBuckets[Math.min(GLINT_BUCKETS - 1, Math.floor(intensity * GLINT_BUCKETS))].push(glints[i], glints[i + 1], radius);
+    }
+    // Brightest first, up to the per-frame cap.
+    let budget = frame.maxGlints * 3;
+    for (let index = GLINT_BUCKETS - 1; index >= 0; index--) {
+      const bucket = glintBuckets[index];
+      if (bucket.length > budget) bucket.length = budget;
+      budget -= bucket.length;
+    }
+    context.fillStyle = frame.styles.glint;
+    glintBuckets.forEach((items, index) => {
+      if (items.length === 0) return;
+      const alpha = ((index + 1) / GLINT_BUCKETS) * frame.glintAlpha;
+      if (L.budget.softGlints && index >= GLINT_BUCKETS - 3) {
+        context.globalAlpha = alpha * 0.25;
+        context.beginPath();
+        for (let i = 0; i < items.length; i += 3) addSparkle(context, items[i], items[i + 1], items[i + 2] * 1.9);
+        context.fill();
+      }
+      context.globalAlpha = alpha;
+      context.beginPath();
+      for (let i = 0; i < items.length; i += 3) addSparkle(context, items[i], items[i + 1], items[i + 2]);
+      context.fill();
+    });
+  }
+
+  function drawFrostbite(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+
+    if (!context || !(width > 0) || !(height > 0)) {
+      return;
+    }
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const L = ensureLayout(width, height, settings, mode);
+    const react = getReactFactor(settings);
+    const delta = getFrameDelta(time);
+    if (delta > 0) {
+      updateAudio(delta, smoothedLevel, audioBands);
+      updateFrost(delta, react, getExpansionFactor(settings));
+    }
+    if (!L || L.empty) {
+      return;
+    }
+
+    const palette = getFrostbitePalette(settings);
+    const glow = getGlowFactor(settings);
+    const styles = getStyles(palette, glow, L.budget);
+    const beatGlow = clamp01((0.6 * envelopes.bass + 0.4 * surge) * react);
+    const frame = {
+      layout: L,
+      styles,
+      glowAlpha: Math.pow(glow, 0.8),
+      body: clamp01(0.66 + 0.24 * beatGlow + 0.08 * energy + 0.04 * envelopes.mids),
+      bloom: clamp01(0.9 * flash * Math.pow(glow, 0.6) * Math.sqrt(react)),
+      frontAlpha: clamp01((0.18 + 0.5 * clamp01(growthVelocity / 0.08) + 0.35 * surge) * Math.pow(glow, 0.5)),
+      surgeAlpha: clamp01(0.8 * surge * Math.pow(glow, 0.4)),
+      shimmer: clamp01((0.15 * bands.highs + 1.0 * envelopes.highs + 0.6 * sparkle) * react),
+      glintAlpha: clamp01(0.7 * Math.pow(glow, 0.4)),
+      glintThreshold: mode === "performance" ? 0.18 : 0.11,
+      maxGlints: MAX_GLINTS_DRAWN[mode]
+    };
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+
+    const c = getCache(context, L, styles);
+    // Hairlines on screen use butt caps (cheaper to rasterize than round
+    // caps, and identical at this width); the bitmap keeps round caps.
+    context.lineCap = c ? "butt" : "round";
+    context.lineJoin = "round";
+    stroked = 0;
+    if (c) {
+      // Grown frost from the bitmap; only the bands still growing are live.
+      syncCache(c, L, styles, growth);
+      blit(context, c, frame.body);
+      if (frame.bloom > 0.01) {
+        context.globalCompositeOperation = "lighter";
+        blit(context, c, frame.bloom);
+        context.globalCompositeOperation = "source-over";
+      }
+      for (const group of L.groups) group.liveFrom = group.bandIndex[c.bB];
+      drawLiveBody(context, L, styles, frame.body, growth);
+    } else {
+      // No offscreen canvas: stroke everything that is grown.
+      const body = clamp01(frame.body + 0.2 * flash);
+      drawHaze(context, L, styles, body, undefined, undefined, growth);
+      drawFringe(context, L, styles, body);
+      drawBody(context, L, styles, body, -Infinity, growth);
+    }
+    drawFront(context, frame);
+    drawPulses(context, frame);
+    drawGlints(context, frame);
+
+    context.globalCompositeOperation = "source-over";
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // Segments above the baked bands that are partly or fully grown: crisp
+  // ribs and side branches only. Halos and barbs appear when their (thin)
+  // band is baked a frame or two later, which keeps the live work tiny.
+  function drawLiveBody(context, L, styles, alpha, g) {
+    const lineScale = L.lineScale;
+    for (const group of L.groups) {
+      if (group.cls === BARB) continue;
+      context.strokeStyle = styles.cores[group.cls][group.tone];
+      context.lineWidth = CLASS_WIDTH[group.cls] * lineScale;
+      context.globalAlpha = clamp01(CLASS_ALPHA[group.cls] * TONE_ALPHA[group.tone] * alpha);
+      strokeGroup(context, group, -Infinity, g, group.liveFrom);
+    }
+  }
+
+  // Read-only diagnostics (used by tests).
+  function getFrostbiteSnapshot() {
+    return {
+      energy,
+      bass: bands.bass,
+      mids: bands.mids,
+      highs: bands.highs,
+      envelopes: { ...envelopes },
+      growth,
+      idleGrowth: IDLE_GROWTH,
+      visible: visibleEnd(),
+      surge,
+      flash,
+      sparkle,
+      simTime,
+      beats,
+      maxReach: layout ? layout.maxReach : 0,
+      pulses: pulses.filter((pulse) => pulse.active).map((pulse) => ({ front: pulse.front, strength: pulse.strength })),
+      pulsesLaunched,
+      cached: Boolean(cache),
+      building: Boolean(pending),
+      bakedBands: cache ? cache.bB : 0,
+      bakes,
+      rebuilds,
+      stroked
+    };
+  }
+
+  // Frost summary for a configuration (used by tests and the preview).
+  function getFrostbiteLayout(settings = {}, width = 1920, height = 1080, performanceMode = "balanced") {
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const summary = buildLayout(width, height, settings, mode);
+    const S = summary.raw;
+    const segs = [];
+    for (let i = 0; i < summary.segmentCount; i++) {
+      segs.push({
+        x1: S.x1[i], y1: S.y1[i], x2: S.x2[i], y2: S.y2[i],
+        t0: summary.rawT0[i], t1: summary.rawT1[i],
+        cls: S.cls[i], tone: S.tone[i], parent: S.parent[i], frond: S.frond[i]
+      });
+    }
+    const fringe = [];
+    for (let i = 0; i < summary.fringe.length; i += 4) {
+      fringe.push({ x1: summary.fringe[i], y1: summary.fringe[i + 1], x2: summary.fringe[i + 2], y2: summary.fringe[i + 3] });
+    }
+    return {
+      sites: summary.siteList.map((site) => ({ x: site.x, y: site.y, edge: site.edge, corner: site.corner, cold: site.c, depth: site.maxDepth })),
+      fronds: summary.fronds,
+      segments: summary.segmentCount,
+      merges: summary.merges,
+      glints: summary.glints.length / GLINT_STRIDE,
+      maxReach: summary.maxReach,
+      idleGrowth: IDLE_GROWTH,
+      active: { ...summary.active },
+      segs,
+      fringe
+    };
+  }
+
+  // Website previews: start (and idle) with the frost already grown.
+  function setGrowthFloor(value) {
+    growthFloor = clamp(value, 0, 1);
+    if (growth < growthFloor) growth = growthFloor;
+  }
+
+  return {
+    getFrostbiteAudioMultiplier,
+    getFrostbitePalette,
+    getFrostbiteLayout,
+    getFrostbiteSnapshot,
+    drawFrostbite,
+    setGrowthFloor
+  };
 }
