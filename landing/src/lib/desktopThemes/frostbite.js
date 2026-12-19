@@ -430,5 +430,764 @@ export function createFrostbite() {
   }
 
   // Builds in one go (tests, the preview).
+  function buildLayout(width, height, settings, mode) {
+    const steps = buildLayoutSteps(width, height, settings, mode);
+    let result = steps.next();
+    while (!result.done) result = steps.next();
+    return result.value;
+  }
+
+  // The frost generator; yields between fronds and phases so the app can
+  // spread a rebuild over several frames instead of stalling on one.
+  function* buildLayoutSteps(width, height, settings, mode) {
+    const minDim = Math.min(width, height);
+    const scale = clamp(minDim / 1080, 0.6, 1.6);
+    const budget = BUDGETS[mode];
+    const density = getDensityFactor(settings);
+    const maxReach = getMaxReach(settings, minDim, scale);
+    const mirrored = Boolean(settings.isMirrored);
+    const rawSuppressed = settings.suppressedEdges || {};
+    // Grow unmirrored with the suppression mirrored, then flip x, so the
+    // result is an exact mirror image and suppression applies in screen space.
+    const suppressed = mirrored
+      ? { left: rawSuppressed.right, right: rawSuppressed.left, top: rawSuppressed.top, bottom: rawSuppressed.bottom }
+      : rawSuppressed;
+    const active = { top: !suppressed.top, right: !suppressed.right, bottom: !suppressed.bottom, left: !suppressed.left };
+    const rng = createRng(BASE_SEED);
+    const hitRadius = HIT_RADIUS * scale;
+    const cell = CELL_SIZE * scale;
+    const maxSegments = Math.round(budget.maxSegments * clamp(density, 0.7, 1.4));
+
+    // Segment store. a0/a1 are arrival times (px of growth) at either end.
+    const S = { x1: [], y1: [], x2: [], y2: [], a0: [], a1: [], cls: [], tone: [], parent: [], branch: [], owner: [], frond: [] };
+    let count = 0;
+    let merges = 0;
+    const grid = new Map();
+    const fringe = [];
+    const glintRaw = [];
+    let glintCounter = 0;
+
+    function addSegment(x1, y1, x2, y2, a0, a1, cls, tone, parent, branch, owner, frond, collide) {
+      const index = count;
+      S.x1.push(x1); S.y1.push(y1); S.x2.push(x2); S.y2.push(y2);
+      S.a0.push(a0); S.a1.push(a1); S.cls.push(cls); S.tone.push(tone);
+      S.parent.push(parent); S.branch.push(branch); S.owner.push(owner); S.frond.push(frond);
+      count += 1;
+      if (collide) {
+        const cx0 = Math.floor(Math.min(x1, x2) / cell);
+        const cx1 = Math.floor(Math.max(x1, x2) / cell);
+        const cy0 = Math.floor(Math.min(y1, y2) / cell);
+        const cy1 = Math.floor(Math.max(y1, y2) / cell);
+        for (let cx = cx0; cx <= cx1; cx++) {
+          for (let cy = cy0; cy <= cy1; cy++) {
+            const key = (cx + 8) * 8192 + (cy + 8);
+            let list = grid.get(key);
+            if (!list) {
+              list = [];
+              grid.set(key, list);
+            }
+            list.push(index);
+          }
+        }
+      }
+      return index;
+    }
+
+    function addGlint(x, y, arrival, kind) {
+      glintCounter += 1;
+      if (glintCounter % budget.glintEvery !== 0 || glintRaw.length >= MAX_GLINTS * GLINT_STRIDE) return;
+      glintRaw.push(x, y, arrival, kind, rng(), rng());
+    }
+
+    // Coldness along each active edge: slow noise with real contrast, much
+    // colder toward corners (two frames meet there), a little colder at the
+    // bottom where condensation collects.
+    const perimeterOffset = { top: 0, right: width, bottom: width + height, left: 2 * width + height };
+    const coldStep = COLD_STEP * scale;
+    const cold = {};
+    EDGES.forEach((edge, index) => {
+      if (!active[edge]) return;
+      const g = edgeGeometry(edge, width, height);
+      const prevActive = active[EDGES[(index + 3) % 4]];
+      const nextActive = active[EDGES[(index + 1) % 4]];
+      const n = Math.ceil(g.length / coldStep) + 2;
+      const table = new Float32Array(n);
+      const raw = new Float32Array(n);
+      let mean = 0;
+      for (let i = 0; i < n; i++) {
+        const u = perimeterOffset[edge] + Math.min(g.length, i * coldStep);
+        raw[i] = 0.62 * noise1(u / (340 * scale), 11) + 0.38 * noise1(u / (115 * scale), 29);
+        mean += raw[i] / n;
+      }
+      for (let i = 0; i < n; i++) {
+        const p = Math.min(g.length, i * coldStep);
+        // Recentred per edge: cold and warm stretches vary along every edge,
+        // but no whole edge ends up colder (denser) than the others.
+        const base = raw[i] - mean + 0.5;
+        let c = smoothstep(0.3, 0.75, base);
+        if (prevActive) c += 0.6 * Math.exp(-p / (CORNER_FALLOFF * scale));
+        if (nextActive) c += 0.6 * Math.exp(-(g.length - p) / (CORNER_FALLOFF * scale));
+        if (edge === "bottom") c += 0.1;
+        table[i] = clamp01(c);
+      }
+      cold[edge] = table;
+    });
+    function coldAt(edge, p) {
+      const table = cold[edge];
+      const f = clamp(p / coldStep, 0, table.length - 1.001);
+      const i = Math.floor(f);
+      return table[i] + (table[i + 1] - table[i]) * (f - i);
+    }
+
+    // Nearest active edge: returns the depth, and sets nearEdge / nearP.
+    let nearEdge = "top";
+    let nearP = 0;
+    function nearest(x, y) {
+      let d = Infinity;
+      if (active.top && y < d) { d = y; nearEdge = "top"; nearP = x; }
+      if (active.right && width - x < d) { d = width - x; nearEdge = "right"; nearP = y; }
+      if (active.bottom && height - y < d) { d = height - y; nearEdge = "bottom"; nearP = width - x; }
+      if (active.left && x < d) { d = x; nearEdge = "left"; nearP = height - y; }
+      return d;
+    }
+    // How deep frost may grow here (call after nearest): cold spots go deep,
+    // warm stretches stay shallow. Never beyond the maximum reach.
+    function limitHere() {
+      return maxReach * (0.5 + 0.5 * coldAt(nearEdge, nearP));
+    }
+
+    // First contact of a growing segment with another crystal: a crossing,
+    // or its new end coming within the hit radius of one.
+    const stamp = new Int32Array(maxSegments + 4096);
+    let stampId = 0;
+    let hitX = 0;
+    let hitY = 0;
+    function findHit(x1, y1, x2, y2, b1, b2, o1, o2) {
+      stampId += 1;
+      let best = Infinity;
+      let found = false;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const cx0 = Math.floor((Math.min(x1, x2) - hitRadius) / cell);
+      const cx1 = Math.floor((Math.max(x1, x2) + hitRadius) / cell);
+      const cy0 = Math.floor((Math.min(y1, y2) - hitRadius) / cell);
+      const cy1 = Math.floor((Math.max(y1, y2) + hitRadius) / cell);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cy = cy0; cy <= cy1; cy++) {
+          const list = grid.get((cx + 8) * 8192 + (cy + 8));
+          if (!list) continue;
+          for (let j = 0; j < list.length; j++) {
+            const s = list[j];
+            if (stamp[s] === stampId) continue;
+            stamp[s] = stampId;
+            const b = S.branch[s];
+            const o = S.owner[s];
+            if (b === b1 || b === b2 || o === o1 || o === o2) continue;
+            const ax = S.x1[s];
+            const ay = S.y1[s];
+            const ex = S.x2[s] - ax;
+            const ey = S.y2[s] - ay;
+            const den = dx * ey - dy * ex;
+            if (Math.abs(den) > 1e-9) {
+              const t = ((ax - x1) * ey - (ay - y1) * ex) / den;
+              const u = ((ax - x1) * dy - (ay - y1) * dx) / den;
+              if (t > 0.05 && t <= 1 && u >= 0 && u <= 1) {
+                if (t < best) {
+                  best = t;
+                  found = true;
+                  hitX = x1 + dx * t;
+                  hitY = y1 + dy * t;
+                }
+                continue;
+              }
+            }
+            const len2 = ex * ex + ey * ey;
+            const u2 = len2 > 0 ? clamp01(((x2 - ax) * ex + (y2 - ay) * ey) / len2) : 0;
+            const px = ax + ex * u2;
+            const py = ay + ey * u2;
+            const dist = Math.hypot(x2 - px, y2 - py);
+            if (dist < hitRadius) {
+              const t = 1 + (dist / hitRadius) * 0.5;
+              if (t < best) {
+                best = t;
+                found = true;
+                hitX = px;
+                hitY = py;
+              }
+            }
+          }
+        }
+      }
+      return found;
+    }
+
+    // 1. Nucleation sites: one in each frozen corner, then an uneven walk
+    //    along every active edge, packed tight where it is cold.
+    const sites = [];
+    const spacing = (budget.siteSpacing * scale) / density;
+    EDGES.forEach((edge, index) => {
+      const prev = EDGES[(index + 3) % 4];
+      if (!active[edge] || !active[prev]) return;
+      const g = edgeGeometry(edge, width, height);
+      const pg = edgeGeometry(prev, width, height);
+      sites.push({ x: g.sx, y: g.sy, edge, p: 0, c: 1, corner: true, base: Math.atan2(g.ny + pg.ny, g.nx + pg.nx) });
+    });
+    EDGES.forEach((edge, index) => {
+      if (!active[edge]) return;
+      const g = edgeGeometry(edge, width, height);
+      const startPad = active[EDGES[(index + 3) % 4]] ? 22 * scale : 0;
+      const endPad = active[EDGES[(index + 1) % 4]] ? 22 * scale : 0;
+      let p = startPad + spacing * 0.4 * rng();
+      while (p < g.length - endPad) {
+        const c = coldAt(edge, p);
+        const u = perimeterOffset[edge] + p;
+        const lean = (noise1(u / (230 * scale), 53) - 0.5) * 2 * LEAN_RANGE + (rng() - 0.5) * deg(24);
+        sites.push({ x: g.sx + g.dx * p, y: g.sy + g.dy * p, edge, p, c, corner: false, base: INWARD[edge] + lean });
+        p += (spacing * (0.3 + 1.4 * rng())) / (0.75 + 0.85 * c);
+      }
+    });
+
+    // 2. Fronds: each site fans out one to four of them.
+    const fronds = [];
+    sites.forEach((site, siteIndex) => {
+      const start = site.corner ? 0 : Math.pow(1 - site.c, 1.4) * maxReach * 0.9 * (0.75 + 0.5 * rng());
+      site.start = start;
+      site.maxArrival = start;
+      site.maxDepth = 0;
+      const n = site.corner
+        ? 3 + (rng() < 0.5 ? 1 : 0)
+        : 1 + (rng() < 0.3 + 0.45 * site.c ? 1 : 0) + (rng() < 0.2 * site.c ? 1 : 0);
+      const spread = site.corner ? deg(24) : lerp(FAN_SPREAD, rng());
+      for (let i = 0; i < n; i++) {
+        const a = site.base + (i - (n - 1) / 2) * spread + (rng() - 0.5) * deg(10);
+        const off = site.corner ? deg(45) : Math.abs(angleDiff(a, INWARD[site.edge]));
+        const cap = site.corner
+          ? maxReach * (1 + 0.5 * rng()) * 1.2
+          : (maxReach * (0.55 + 0.9 * rng()) * (0.7 + 0.5 * site.c)) / Math.max(0.42, Math.cos(Math.min(off, MAX_LEAN)));
+        fronds.push({
+          x: site.x,
+          y: site.y,
+          a,
+          curv: ((rng() - 0.5) * 2 * CURVE_START) / scale,
+          arr: start + rng() * 4 * scale,
+          cap,
+          reachMul: site.corner ? 0.85 + 0.15 * rng() : 0.6 + 0.4 * Math.pow(rng(), 0.7),
+          v: 0.75 + 0.5 * rng(),
+          tone: rng() < 0.4 ? 0 : 1,
+          gen: 0,
+          parentSeg: -1,
+          parentBranch: -1,
+          frond: fronds.length,
+          site: siteIndex,
+          pinnaMul: 0.8 + 0.4 * rng()
+        });
+      }
+    });
+    // Coldest first: early crystals claim the glass, later ones stop at them.
+    fronds.sort((a, b) => a.arr - b.arr);
+    yield;
+
+    let nextBranch = 0;
+    const pinnaSpacing = (budget.pinnaSpacing * scale) / Math.sqrt(clamp(density, 0.7, 1.4));
+    const barbSpacing = budget.barbs > 0 ? (BARB_SPACING * scale) / budget.barbs : Infinity;
+
+    function inBounds(x, y) {
+      return x >= -0.5 && x <= width + 0.5 && y >= -0.5 && y <= height + 0.5;
+    }
+
+    function growBarb(x, y, a, arrival, length, parent, owner, f) {
+      const nx = x + Math.cos(a) * length;
+      const ny = y + Math.sin(a) * length;
+      if (!inBounds(nx, ny)) return;
+      if (nearest(nx, ny) > limitHere() * f.reachMul * 1.1) return;
+      addSegment(x, y, nx, ny, arrival, arrival + length / (f.v * BARB_SPEED), BARB, f.tone, parent, -1, owner, f.frond, false);
+    }
+
+    function growPinna(x, y, a, arrival, length, side, parentSeg, stemBranch, f, site) {
+      const branch = nextBranch++;
+      let pa = a + side * (PINNA_ANGLE + (rng() - 0.5) * PINNA_JITTER);
+      let px = x;
+      let py = y;
+      let pArr = arrival;
+      let done = 0;
+      let parent = parentSeg;
+      let nextBarb = length * 0.35;
+      let barbSide = rng() < 0.5 ? 1 : -1;
+      const v = f.v * PINNA_SPEED;
+      while (done < length - 0.3 * scale && count < maxSegments) {
+        const step = Math.min(PINNA_STEP * scale, length - done);
+        let nx = px + Math.cos(pa) * step;
+        let ny = py + Math.sin(pa) * step;
+        if (!inBounds(nx, ny)) break;
+        const depth = nearest(nx, ny);
+        if (depth > limitHere() * f.reachMul * 1.08) break;
+        let stop = false;
+        let taken = step;
+        if (findHit(px, py, nx, ny, branch, stemBranch, -9, -9)) {
+          taken = Math.hypot(hitX - px, hitY - py);
+          if (taken < 0.4 * scale) break;
+          nx = hitX;
+          ny = hitY;
+          stop = true;
+          merges += 1;
+        }
+        const a1 = pArr + taken / v;
+        const seg = addSegment(px, py, nx, ny, pArr, a1, PINNA, f.tone, parent, branch, stemBranch, f.frond, true);
+        if (depth > site.maxDepth) site.maxDepth = depth;
+        if (a1 > site.maxArrival) site.maxArrival = a1;
+        // Barbs: tiny crystals off the outer part of longer side branches.
+        while (nextBarb <= done + taken && count < maxSegments) {
+          const t = (nextBarb - done) / taken;
+          const bx = px + (nx - px) * t;
+          const by = py + (ny - py) * t;
+          const barbLength = (1.1 + 1.5 * rng()) * scale * (1 - 0.5 * (nextBarb / length));
+          growBarb(bx, by, pa + barbSide * BARB_ANGLE, pArr + (a1 - pArr) * t, barbLength, seg, stemBranch, f);
+          barbSide = -barbSide;
+          nextBarb += barbSpacing * (0.85 + 0.3 * rng());
+        }
+        parent = seg;
+        px = nx;
+        py = ny;
+        pArr = a1;
+        done += taken;
+        pa -= side * PINNA_BEND;
+        if (stop) break;
+      }
+      if (done > 6 * scale && rng() < 0.3) addGlint(px, py, pArr, 1);
+    }
+
+    function growFrond(f, queue) {
+      const branch = nextBranch++;
+      const site = sites[f.site];
+      let x = f.x;
+      let y = f.y;
+      let a = f.a;
+      let curv = f.curv;
+      let arr = f.arr;
+      let s = 0;
+      let steps = 0;
+      let parentSeg = f.parentSeg;
+      let nextPinna = pinnaSpacing * (0.4 + 0.6 * rng());
+      let side = rng() < 0.5 ? 1 : -1;
+      const opposite = rng() < 0.3;
+      const pinnaMax = clamp(f.cap * (0.13 + 0.1 * rng()), 3 * scale, 20 * scale) * f.pinnaMul;
+      while (count < maxSegments) {
+        curv = clamp((curv + ((rng() - 0.5) * CURVE_JITTER) / scale) * CURVE_DAMP, -CURVE_MAX / scale, CURVE_MAX / scale);
+        const step = STEM_STEP * scale * (0.9 + 0.2 * rng());
+        let na = a + curv * step + (rng() - 0.5) * 0.03;
+        nearest(x, y);
+        const inward = INWARD[nearEdge];
+        const off = angleDiff(na, inward);
+        if (Math.abs(off) > MAX_LEAN) {
+          na = inward + Math.sign(off) * MAX_LEAN;
+          curv *= -0.5;
+        }
+        let nx = x + Math.cos(na) * step;
+        let ny = y + Math.sin(na) * step;
+        if (!inBounds(nx, ny)) break;
+        const depth = nearest(nx, ny);
+        if (depth > limitHere() * f.reachMul) break;
+        if (s + step > f.cap) break;
+        if (findHit(x, y, nx, ny, branch, f.parentBranch, branch, f.parentBranch)) {
+          // Frond meets frost: it grows into it and stops, interlocking.
+          const taken = Math.hypot(hitX - x, hitY - y);
+          if (taken > 0.3 * scale) {
+            const a1 = arr + taken / f.v;
+            addSegment(x, y, hitX, hitY, arr, a1, STEM, f.tone, parentSeg, branch, branch, f.frond, true);
+            addGlint(hitX, hitY, a1, 2);
+            merges += 1;
+          }
+          steps = 0;
+          break;
+        }
+        const a1 = arr + step / f.v;
+        const seg = addSegment(x, y, nx, ny, arr, a1, STEM, f.tone, parentSeg, branch, branch, f.frond, true);
+        if (depth > site.maxDepth) site.maxDepth = depth;
+        if (a1 > site.maxArrival) site.maxArrival = a1;
+        parentSeg = seg;
+        x = nx;
+        y = ny;
+        a = na;
+        arr = a1;
+        s += step;
+        steps += 1;
+        // Side branches: longest low on the frond, shortening to the tip.
+        while (s >= nextPinna && count < maxSegments) {
+          const progress = s / f.cap;
+          const envelope = Math.max(0.15, smoothstep(0, 0.12, progress) * Math.pow(Math.max(0, 1 - progress), 0.7));
+          const length = pinnaMax * envelope * (0.75 + 0.5 * rng());
+          if (f.gen < 2 && length > pinnaMax * 0.7 && f.cap - s > 14 * scale && rng() < SECONDARY_CHANCE) {
+            // Secondary nucleation: a new frond grows off this one at 60 degrees.
+            queue.push({
+              x, y,
+              a: a + side * (PINNA_ANGLE + (rng() - 0.5) * PINNA_JITTER),
+              curv: (side * CURVE_START * 0.5) / scale,
+              arr,
+              cap: Math.max(pinnaMax * 1.6, (f.cap - s) * (0.5 + 0.4 * rng())),
+              reachMul: f.reachMul,
+              v: f.v * (0.85 + 0.2 * rng()),
+              tone: rng() < 0.5 ? f.tone : 1 - f.tone,
+              gen: f.gen + 1,
+              parentSeg: seg,
+              parentBranch: branch,
+              frond: f.frond,
+              site: f.site,
+              pinnaMul: f.pinnaMul * 0.7
+            });
+            side = -side;
+          } else if (length > 1.5 * scale) {
+            if (opposite) {
+              growPinna(x, y, a, arr, length, 1, seg, branch, f, site);
+              growPinna(x, y, a, arr, length * (0.8 + 0.3 * rng()), -1, seg, branch, f, site);
+            } else {
+              growPinna(x, y, a, arr, length, side, seg, branch, f, site);
+              side = -side;
+            }
+          }
+          nextPinna += pinnaSpacing * (0.85 + 0.3 * rng());
+        }
+        // Forks: the frond splits, the old rib bending away from the new one.
+        if (f.gen < 2 && s > f.cap * 0.28 && f.cap - s > 22 * scale && rng() < FORK_CHANCE) {
+          const forkSide = rng() < 0.5 ? 1 : -1;
+          const spread = lerp(FORK_ANGLE, rng());
+          queue.push({
+            x, y,
+            a: a + forkSide * spread,
+            curv: -curv,
+            arr,
+            cap: (f.cap - s) * (0.6 + 0.3 * rng()),
+            reachMul: f.reachMul,
+            v: f.v * (0.9 + 0.15 * rng()),
+            tone: f.tone,
+            gen: f.gen + 1,
+            parentSeg: seg,
+            parentBranch: branch,
+            frond: f.frond,
+            site: f.site,
+            pinnaMul: f.pinnaMul * 0.85
+          });
+          a -= forkSide * spread * 0.35;
+          addGlint(x, y, arr, 0);
+        }
+      }
+      if (steps > 0) addGlint(x, y, arr, 1);
+    }
+
+    for (const frond of fronds) {
+      if (count >= maxSegments) break;
+      const queue = [frond];
+      while (queue.length && count < maxSegments) growFrond(queue.pop(), queue);
+      yield;
+    }
+
+    // 3. Hoar fringe: a fur of tiny needles on the frame, longer where cold.
+    const fringeStep = budget.fringeStep * scale;
+    EDGES.forEach((edge) => {
+      if (!active[edge]) return;
+      const g = edgeGeometry(edge, width, height);
+      const inward = INWARD[edge];
+      for (let p = rng() * fringeStep; p < g.length; p += fringeStep * (0.6 + 0.8 * rng())) {
+        const c = coldAt(edge, p);
+        const length = (1 + 5.5 * c * Math.pow(rng(), 1.6)) * scale;
+        const a = inward + (rng() - 0.5) * deg(80);
+        const x = g.sx + g.dx * p + g.nx * 0.3 * scale;
+        const y = g.sy + g.dy * p + g.ny * 0.3 * scale;
+        const ex = x + Math.cos(a) * length;
+        const ey = y + Math.sin(a) * length;
+        fringe.push(x, y, ex, ey);
+        if (c > 0.45 && length > 3 * scale && rng() < 0.35) {
+          const side = rng() < 0.5 ? 1 : -1;
+          const mx = (x + ex) / 2;
+          const my = (y + ey) / 2;
+          const b = length * 0.4;
+          fringe.push(mx, my, mx + Math.cos(a + side * BARB_ANGLE) * b, my + Math.sin(a + side * BARB_ANGLE) * b);
+        }
+      }
+    });
+
+    yield;
+
+    // 4. Reveal values: arrival times mapped to the share of frost length
+    //    that has arrived, so g is linear in "how much frost".
+    const order = sortByArrival(S.a1, count);
+    yield;
+    const knotA = new Float64Array(count + 1);
+    const knotC = new Float64Array(count + 1);
+    let total = 0;
+    knotA[0] = 0;
+    for (let k = 0; k < count; k++) {
+      const i = order[k];
+      total += Math.hypot(S.x2[i] - S.x1[i], S.y2[i] - S.y1[i]);
+      knotA[k + 1] = S.a1[i];
+      knotC[k + 1] = total;
+    }
+    const invTotal = total > 0 ? 1 / total : 0;
+    function mapT(a) {
+      const k = upperBound(knotA, a) - 1;
+      if (k < 0) return 0;
+      if (k >= count) return 1;
+      const span = knotA[k + 1] - knotA[k];
+      const f = span > 0 ? (a - knotA[k]) / span : 0;
+      return clamp01((knotC[k] + (knotC[k + 1] - knotC[k]) * f) * invTotal);
+    }
+    const T0 = new Float32Array(count);
+    const T1 = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      T0[i] = mapT(S.a0[i]);
+      T1[i] = Math.max(T0[i], mapT(S.a1[i]));
+      if ((i & 8191) === 8191) yield;
+    }
+
+    if (mirrored) {
+      for (let i = 0; i < count; i++) {
+        S.x1[i] = width - S.x1[i];
+        S.x2[i] = width - S.x2[i];
+      }
+      for (let i = 0; i < fringe.length; i += 2) fringe[i] = width - fringe[i];
+      for (let i = 0; i < glintRaw.length; i += GLINT_STRIDE) glintRaw[i] = width - glintRaw[i];
+      for (const site of sites) site.x = width - site.x;
+    }
+
+    yield;
+
+    // 5. Pack by drawing group (class x tone), each sorted by T1, with the
+    //    index where every reveal band ends.
+    const groups = GROUPS.map(([cls, tone]) => ({ cls, tone, ids: [] }));
+    for (let k = 0; k < count; k++) {
+      const i = order[k];
+      groups[S.cls[i] * 2 + S.tone[i]].ids.push(i);
+    }
+    for (const group of groups) {
+      const n = group.ids.length;
+      group.X1 = new Float32Array(n);
+      group.Y1 = new Float32Array(n);
+      group.X2 = new Float32Array(n);
+      group.Y2 = new Float32Array(n);
+      group.T0 = new Float32Array(n);
+      group.T1 = new Float32Array(n);
+      let maxSpan = 0;
+      group.ids.forEach((i, j) => {
+        group.X1[j] = S.x1[i]; group.Y1[j] = S.y1[i]; group.X2[j] = S.x2[i]; group.Y2[j] = S.y2[i];
+        group.T0[j] = T0[i]; group.T1[j] = T1[i];
+        maxSpan = Math.max(maxSpan, T1[i] - T0[i]);
+      });
+      group.maxSpan = maxSpan;
+      group.bandIndex = new Int32Array(BANDS + 1);
+      for (let b = 0; b <= BANDS; b++) group.bandIndex[b] = b === BANDS ? n : upperBound(group.T1, b / BANDS);
+      delete group.ids;
+      yield;
+    }
+
+    // Frozen haze: a faint glow behind the deeper sites, revealed with them.
+    const patches = [];
+    sites.forEach((site) => {
+      if (!site.corner && site.maxDepth < maxReach * 0.45) return;
+      const radius = Math.min(maxReach, Math.max(10 * scale, site.maxDepth * 1.15));
+      const t = mapT(site.start + 0.4 * (site.maxArrival - site.start));
+      patches.push(site.x, site.y, radius, site.corner ? 1 : 0.5 + 0.5 * site.c, t);
+    });
+    const patchBand = [];
+    for (let i = 0; i < patches.length; i += PATCH_STRIDE) patchBand.push(Math.max(0, Math.ceil(patches[i + 4] * BANDS) - 1));
+
+    const glints = Float32Array.from(glintRaw);
+    for (let i = 0; i < glints.length; i += GLINT_STRIDE) glints[i + 2] = mapT(glints[i + 2]);
+
+    const screenActive = mirrored
+      ? { top: active.top, bottom: active.bottom, left: active.right, right: active.left }
+      : { ...active };
+
+    return {
+      width,
+      height,
+      scale,
+      lineScale: clamp(Math.sqrt(minDim / 1080), 0.85, 1.3),
+      budget,
+      maxReach,
+      active: screenActive,
+      empty: !(screenActive.top || screenActive.right || screenActive.bottom || screenActive.left),
+      groups,
+      fringe: Float32Array.from(fringe),
+      patches: Float32Array.from(patches),
+      patchBand: Int32Array.from(patchBand),
+      glints,
+      sites: sites.length,
+      fronds: fronds.length,
+      segmentCount: count,
+      merges,
+      raw: S,
+      rawT0: T0,
+      rawT1: T1,
+      siteList: sites
+    };
+  }
+
+  function nowMs() {
+    return typeof performance !== "undefined" && performance && typeof performance.now === "function" ? performance.now() : Date.now();
+  }
+
+  function adoptLayout(next, key) {
+    layout = next;
+    layoutKey = key;
+    pending = null;
+    for (const pulse of pulses) pulse.active = false;
+    return layout;
+  }
+
+  // The current layout. In the app (canvas available) a new layout is built
+  // a few milliseconds per frame; until it is ready the old frost stays up
+  // if it still fits the screen (otherwise nothing is drawn for a moment).
+  function ensureLayout(width, height, settings, mode) {
+    const key = getLayoutKey(width, height, settings, mode);
+    if (layout && key === layoutKey) {
+      pending = null;
+      return layout;
+    }
+    const sliced = !cacheFailed && (typeof document !== "undefined" || typeof OffscreenCanvas === "function");
+    if (!sliced) return adoptLayout(buildLayout(width, height, settings, mode), key);
+    if (!pending || pending.key !== key) pending = { key, steps: buildLayoutSteps(width, height, settings, mode) };
+    const start = nowMs();
+    for (;;) {
+      const result = pending.steps.next();
+      if (result.done) return adoptLayout(result.value, key);
+      if (nowMs() - start > BUILD_SLICE_MS) break;
+    }
+    return layout && layout.width === width && layout.height === height ? layout : null;
+  }
+
+  // --- Motion / audio -------------------------------------------------------
+
+  function getFrameDelta(time) {
+    if (!Number.isFinite(time)) {
+      return 0;
+    }
+    let delta;
+    if (lastTime === null) {
+      delta = DEFAULT_FRAME_DELTA;
+    } else {
+      const raw = time - lastTime;
+      if (raw === 0) {
+        delta = 0; // paused: freeze everything
+      } else if (raw < 0) {
+        delta = DEFAULT_FRAME_DELTA; // clock reset: one small step, no jump
+      } else {
+        delta = Math.min(MAX_FRAME_DELTA, Math.max(MIN_FRAME_DELTA, raw));
+      }
+    }
+    lastTime = time;
+    return delta;
+  }
+
+  function resolveBand(audioBands, key, level) {
+    const value = audioBands ? audioBands[key] : undefined;
+    return typeof value === "number" && Number.isFinite(value) ? clamp01(value) : level;
+  }
+
+  function follow(current, target, rates, delta) {
+    const rate = target > current ? rates[0] : rates[1];
+    return current + (target - current) * (1 - Math.exp(-rate * delta));
+  }
+
+  // Running average and spread; returns how far value sits above the
+  // average in units of the spread (about 1 = a clear peak).
+  function track(tracker, value, delta) {
+    if (tracker.avg === null) tracker.avg = value;
+    const deviation = value - tracker.avg;
+    tracker.avg += deviation * (1 - Math.exp(-TRACK_AVERAGE_RATE * delta));
+    tracker.spread += (Math.abs(deviation) - tracker.spread) * (1 - Math.exp(-TRACK_SPREAD_RATE * delta));
+    tracker.spread = Math.max(tracker.floor, tracker.spread);
+    return deviation / (tracker.spread * 2.2);
+  }
+
+  function updateAudio(delta, smoothedLevel, audioBands) {
+    const level = clamp01(Number.isFinite(smoothedLevel) ? smoothedLevel : 0);
+    const bass = resolveBand(audioBands, "bass", level);
+    const mids = resolveBand(audioBands, "mids", level);
+    const highs = resolveBand(audioBands, "highs", level);
+    simTime += delta;
+
+    energy = follow(energy, smoothstep(0.03, 0.6, level), ENERGY_RATES, delta);
+    bands.bass = follow(bands.bass, bass, BAND_RATES.bass, delta);
+    bands.mids = follow(bands.mids, mids, BAND_RATES.mids, delta);
+    bands.highs = follow(bands.highs, highs, BAND_RATES.highs, delta);
+
+    audible = smoothstep(0.02, 0.08, level);
+    const relLevel = track(trackers.level, level, delta);
+    relBassNow = track(trackers.bass, bass, delta) * audible;
+    const relMids = track(trackers.mids, mids, delta);
+    const relHighs = track(trackers.highs, highs, delta);
+    envelopes.bass = follow(envelopes.bass, clamp01(relBassNow), ENVELOPE_RATES.bass, delta);
+    envelopes.mids = follow(envelopes.mids, clamp01(0.5 + 0.5 * relMids) * audible, ENVELOPE_RATES.mids, delta);
+    envelopes.highs = follow(envelopes.highs, clamp01(relHighs) * audible, ENVELOPE_RATES.highs, delta);
+    envelopes.swell = follow(envelopes.swell, clamp01(0.5 + 0.5 * relLevel), ENVELOPE_RATES.swell, delta);
+
+    sparkle *= Math.exp(-SPARKLE_DECAY_RATE * delta);
+    if (sparkle < 1e-4) sparkle = 0;
+    if (envelopes.highs < SPARKLE_REARM) sparkleArmed = true;
+    if (sparkleArmed && envelopes.highs > SPARKLE_TRIGGER && simTime - lastSparkleAt >= SPARKLE_COOLDOWN) {
+      sparkleArmed = false;
+      lastSparkleAt = simTime;
+      sparkle = Math.max(sparkle, 0.5 + 0.5 * envelopes.highs);
+    }
+  }
+
+  function visibleEnd() {
+    return Math.min(1, growth + SURGE_SPAN * surge);
+  }
+
+  function launchPulse(strength) {
+    let slot = pulses.find((pulse) => !pulse.active);
+    if (!slot) {
+      slot = pulses.reduce((farthest, pulse) => (pulse.front > farthest.front ? pulse : farthest), pulses[0]);
+    }
+    slot.active = true;
+    slot.front = 0;
+    slot.speed = (Math.max(MIN_PULSE_SPAN, visibleEnd()) / PULSE_TIME) * (0.92 + 0.16 * random());
+    slot.strength = clamp01(strength);
+    pulsesLaunched += 1;
+  }
+
+  function updateFrost(delta, react, expansion) {
+    const drive = clamp01(expansion * (GROWTH_SHARE * energy * react + SWELL_SHARE * (envelopes.swell - 0.5) * audible));
+    const target = Math.max(growthFloor, IDLE_GROWTH + (1 - IDLE_GROWTH) * drive);
+    const previous = growth;
+    growth = follow(growth, target, GROWTH_RATES, delta);
+
+    if (relBassNow < BEAT_REARM) beatArmed = true;
+    if (beatArmed && audible > 0.5 && relBassNow * react > BEAT_TRIGGER && simTime - lastBeatAt >= BEAT_COOLDOWN) {
+      beatArmed = false;
+      lastBeatAt = simTime;
+      beats += 1;
+      const strength = clamp01(0.55 + 0.45 * (relBassNow * react - BEAT_TRIGGER));
+      surgeTarget = Math.max(surgeTarget, strength * clamp(expansion, 0.5, 1.4));
+      surgeHold = SURGE_HOLD;
+      flash = Math.max(flash, strength);
+      growth = Math.min(1, growth + BEAT_GROWTH * strength * expansion);
+      launchPulse(strength);
+    }
+    if (surgeHold > 0) surgeHold -= delta;
+    else surgeTarget *= Math.exp(-SURGE_TARGET_DECAY * delta);
+    if (surgeTarget < 1e-4) surgeTarget = 0;
+    surge = follow(surge, surgeTarget, SURGE_RATES, delta);
+    flash *= Math.exp(-FLASH_DECAY * delta);
+    if (flash < 1e-4) flash = 0;
+    growthVelocity = (growth - previous) / delta;
+
+    // Silence still sends a faint light through the ice now and then.
+    nextAmbientPulse -= delta;
+    if (nextAmbientPulse <= 0) {
+      launchPulse(0.3 + 0.1 * random());
+      nextAmbientPulse = lerp(AMBIENT_PULSE_GAP, random());
+    }
+
+    const end = visibleEnd();
+    for (const pulse of pulses) {
+      if (!pulse.active) continue;
+      pulse.front += pulse.speed * delta;
+      if (pulse.front - PULSE_TAIL > end) pulse.active = false;
+    }
+  }
+
+  // --- Styles -----------------------------------------------------------------
+
   return {};
 }
