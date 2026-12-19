@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { motion, useAnimation } from "framer-motion";
-import { Sparkles } from "lucide-react";
-import { getDownloadUrl, GITHUB_URL } from "@/lib/paraline-api";
+import Link from "next/link";
+import { motion } from "framer-motion";
+import { Sparkles, ArrowRight, Type } from "lucide-react";
+import { GITHUB_URL } from "@/lib/paraline-api";
 
 import { ThemeShowcase } from "@/components/ThemeShowcase";
 import { FeaturesBento } from "@/components/FeaturesBento";
@@ -11,13 +11,10 @@ import { LatencyVisualizer } from "@/components/visualizers/LatencyVisualizer";
 import { SideBarsPreview } from "@/components/visualizers/SideBarsPreview";
 import { AuroraDriftPreview } from "@/components/visualizers/AuroraDriftPreview";
 import { EdgeCrystalsPreview } from "@/components/visualizers/EdgeCrystalsPreview";
-import { FlowBorderPreview } from "@/components/visualizers/FlowBorderPreview";
-import { Logo } from "@/components/Logo";
 import { DownloadButton } from "@/components/DownloadButton";
 import { PulseLinesPreview } from "@/components/visualizers/PulseLinesPreview";
 
 export default function Home() {
-  const downloadUrl = getDownloadUrl();
 
 
 
@@ -118,12 +115,15 @@ export default function Home() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.8, ease: "easeOut" }}
-              className="flex items-start gap-2 mb-6"
+              className="flex flex-col items-start gap-3 mb-6"
             >
-              <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-              <p className="text-sm font-medium text-white/60 leading-relaxed max-w-[280px]">
-                Paraline runs as a lightweight, hardware-accelerated edge overlay directly on your desktop.
-              </p>
+              
+              <div className="flex items-start gap-2">
+                <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                <p className="text-sm font-medium text-white/60 leading-relaxed max-w-[320px]">
+                  Paraline runs as a lightweight edge visualizer &amp; synced desktop lyrics overlay directly on Windows.
+                </p>
+              </div>
             </motion.div>
 
             {/* Massive Headline with Staggered Spring Animation and Continuous Float */}
@@ -239,7 +239,7 @@ export default function Home() {
                   <div className="absolute inset-0 bg-gradient-to-r from-purple-500/0 via-purple-500/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                   <div className="absolute left-0 top-0 bottom-0 w-1 bg-purple-500/50 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                   <p className="text-xs font-extrabold tracking-[0.2em] text-white/60 group-hover:text-white transition-colors uppercase w-full relative z-10 drop-shadow-sm">
-                    13+ Studio Themes Ready
+                    20 Studio Themes Ready
                   </p>
                 </motion.div>
 
@@ -372,6 +372,35 @@ export default function Home() {
 
       {/* Features Bento Section */}
       <FeaturesBento />
+
+      {/* Desktop Lyrics v3.0 Spotlight Banner */}
+      <section className="relative w-full py-12 bg-[#010206]">
+        <div className="mx-auto w-full max-w-7xl px-6 lg:px-8">
+          <div className="relative flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8 rounded-[36px] border border-cyan-500/20 bg-gradient-to-br from-cyan-950/25 via-[#070b15] to-purple-950/25 p-8 sm:p-12 overflow-hidden">
+            <div className="relative z-10 max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-cyan-300 mb-4">
+                <Type className="w-3.5 h-3.5" />
+                New in v3.0.0
+              </div>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white mb-3">
+                Desktop Lyrics that live on the desktop.
+              </h2>
+              <p className="text-base sm:text-lg font-light text-white/65 leading-relaxed">
+                Turn your desktop into a living lyric stage that syncs to whatever is playing, staying quietly behind every window you open.
+              </p>
+            </div>
+            <div className="relative z-10 shrink-0">
+              <Link
+                href="/lyrics"
+                className="inline-flex items-center gap-2.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-7 py-4 text-xs font-extrabold uppercase tracking-[0.18em] text-cyan-200 hover:bg-cyan-500/25 hover:border-cyan-300 transition-all shadow-[0_0_30px_rgba(34,211,238,0.18)]"
+              >
+                Explore Desktop Lyrics
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Elegant Cinematic Download Banner Section */}
       <section id="download" className="relative w-full pb-32 pt-8 bg-black">
