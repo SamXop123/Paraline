@@ -1,71 +1,16 @@
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import Link from "next/link";
 import { ChevronLeft, ChevronDown } from "lucide-react";
 import { useState } from "react";
-
-const faqs = [
-  {
-    question: "What is Paraline?",
-    answer: "Paraline is a modern audio visualizer for Windows that sits on the edges of your screen. It reacts to your system audio in real-time with beautiful themes and smooth animations."
-  },
-  {
-    question: "Does it work on Windows 10 and 11?",
-    answer: "Yes, Paraline is fully compatible with both Windows 10 and Windows 11. It's built specifically for the Windows desktop environment."
-  },
-  {
-    question: "Will it impact my PC's performance?",
-    answer: "Paraline is designed to be extremely lightweight. It uses efficient rendering techniques to ensure minimal CPU and GPU usage, so it won't impact your gaming or productivity."
-  },
-  {
-    question: "How do I change themes?",
-    answer: "Once Paraline is running, you can find its icon in the Windows system tray (bottom-right). Right-click the icon to see a list of available themes and switch between them instantly."
-  },
-  {
-    question: "Can I customize the visualizer settings?",
-    answer: "Absolutely. Through the system tray menu, you can access the Settings panel to adjust sensitivity, line thickness, opacity, and other theme-specific parameters."
-  },
-  {
-    question: "Does Paraline record my audio?",
-    answer: "No. Paraline only captures the output wave data from your system for visualization purposes. No audio is recorded, stored, or transmitted anywhere."
-  },
-  {
-    question: "How does Desktop Lyrics work?",
-    answer: "Introduced in v3.0.0, Desktop Lyrics detects music from Spotify or active Windows media players and displays time-synced lyrics directly on your desktop behind open app windows, while your screen-edge visualizer stays on top. You can toggle it anytime with Ctrl+Alt+L or customize its styles, sync offset, and auto-hide delay inside Settings → Lyrics."
-  },
-  {
-    question: "Does it support Dual Theme Layering and multiple monitors?",
-    answer: "Yes. You can layer a secondary visualizer theme over your primary theme with independent opacity, or use Multi-Monitor Mode for panoramic spans, desk symmetry mirroring, and per-display control."
-  },
-  {
-    question: "How do I update to the latest version?",
-    answer: "You can download the latest installer from this website. Running the new installer will automatically update your existing Paraline installation while keeping your settings intact."
-  }
-];
-
-const faqJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  "mainEntity": faqs.map((faq) => ({
-    "@type": "Question",
-    "name": faq.question,
-    "acceptedAnswer": {
-      "@type": "Answer",
-      "text": faq.answer,
-    },
-  })),
-};
+import { FAQS } from "@/lib/faqData";
 
 export default function FAQPage() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
     <main className="min-h-screen pt-32 pb-24 px-6 lg:px-12 bg-[#060913] relative overflow-hidden z-0">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-      />
       {/* Immersive background glows */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-900/20 via-[#060913] to-[#060913] -z-10" />
       <div className="absolute top-[-10%] right-[-5%] w-[800px] h-[600px] bg-indigo-600/10 blur-[120px] rounded-full pointer-events-none mix-blend-screen -z-10" />
@@ -101,7 +46,7 @@ export default function FAQPage() {
 
         {/* FAQ Accordion */}
         <div className="space-y-4">
-          {faqs.map((faq, idx) => {
+          {FAQS.map((faq, idx) => {
             const isOpen = openIndex === idx;
             
             return (
@@ -116,6 +61,7 @@ export default function FAQPage() {
                     : "bg-white/[0.02] hover:bg-white/[0.03] hover:border-white/10 shadow-[inset_0_1px_1px_rgba(255,255,255,0.02)]"
                 }`}
               >
+                <h2 className="m-0">
                 <button
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
                   aria-expanded={isOpen}
@@ -133,16 +79,16 @@ export default function FAQPage() {
                     <ChevronDown className="w-4 h-4" strokeWidth={2.5} />
                   </div>
                 </button>
+                </h2>
                 
-                <AnimatePresence initial={false}>
-                  {isOpen && (
                     <motion.div
                       id={`faq-panel-${idx}`}
                       role="region"
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
+                      aria-hidden={!isOpen}
+                      initial={false}
+                      animate={{ height: isOpen ? "auto" : 0, opacity: isOpen ? 1 : 0 }}
                       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                      style={{ overflow: "hidden" }}
                     >
                       <div className="px-6 pb-6 md:px-8 md:pb-8 pt-0">
                         <div className="h-[1px] w-full bg-gradient-to-r from-white/5 to-transparent mb-6" />
@@ -151,8 +97,6 @@ export default function FAQPage() {
                         </p>
                       </div>
                     </motion.div>
-                  )}
-                </AnimatePresence>
               </motion.div>
             );
           })}
