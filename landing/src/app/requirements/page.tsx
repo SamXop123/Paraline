@@ -131,9 +131,9 @@ export default function SystemRequirements() {
                   <div className="flex items-center justify-center w-14 h-14 rounded-[20px] bg-white/[0.03] border border-white/10 group-hover:bg-white/[0.06] group-hover:border-white/20 transition-all duration-500 shadow-inner">
                     <req.icon className={cn("w-6 h-6 transition-transform duration-500 group-hover:scale-110", req.iconColor)} strokeWidth={1.5} />
                   </div>
-                  <h3 className="text-xs font-black uppercase tracking-[0.25em] text-white/60 group-hover:text-white transition-colors">
+                  <h2 className="text-xs font-black uppercase tracking-[0.25em] text-white/60 group-hover:text-white transition-colors">
                     {req.title}
-                  </h3>
+                  </h2>
                 </div>
 
                 <div className="space-y-4">

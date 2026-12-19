@@ -65,7 +65,7 @@ const initialGroups: SettingGroup[] = [
         description: "Configure multi-display setups with true hardware resolution and refresh rate detection (e.g. 1920×1080 @ 144Hz), desk symmetry mirroring, unbroken panoramic edge suppression, and custom display targeting.", 
         options: ["All Displays", "Desk Symmetry", "Panoramic Span", "Display Split Theme", "Custom Selection", "True Resolution & Refresh Rate"] 
       },
-      { id: "focus-mode", name: "Focus Mode Integration", description: "Automatically dim visualizer opacity when your system goes idle to prevent distraction.", options: ["Idle Timeout", "Dim Opacity (0% - 90%)"] },
+      { id: "focus-mode", name: "Focus Mode Integration", description: "Dims the visualizer while you are actively using your mouse and keyboard, and restores full brightness when you go idle.", options: ["Idle Timeout", "Dim Opacity (0% - 90%)"] },
       { id: "fps-limits", name: "Framerate Optimization", description: "Configure frame capping for low CPU consumption or unlock it for high-refresh monitors.", options: ["Battery (30 FPS)", "Balanced (60 FPS)", "Unlocked"] },
       { id: "theme-automation", name: "Automatic Theme Schedules", description: "Auto-transition themes dynamically between day and night profiles using system clock time.", options: ["Day/Night Sync", "Hourly Automation"] },
     ]
