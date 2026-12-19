@@ -1,6 +1,6 @@
 # Paraline
 
-> Paraline is a free, open-source (MIT) audio-reactive edge visualizer for Windows 10 and Windows 11 (64-bit). It draws 20 themes along your screen edges from system audio captured with WASAPI loopback, and since v3.0.0 it can show synced Spotify and Windows media lyrics on the desktop behind your open apps. No audio is recorded, stored or transmitted.
+> Paraline is a free, open-source audio-reactive edge visualizer for Windows 10 and Windows 11 (64-bit). It draws 20 themes along your screen edges from system audio captured with WASAPI loopback, and since v3.0.0 it can show synced Spotify and Windows media lyrics on the desktop behind your open apps. No audio is recorded, stored or transmitted.
 
 Current version: 3.0.0 (the "Winter Update"). Platform: Windows only. There are no macOS or Linux builds. Website: https://paraline.vercel.app. Source: https://github.com/SamXop123/Paraline.
 
@@ -11,7 +11,7 @@ Current version: 3.0.0 (the "Winter Update"). Platform: Windows only. There are 
 - Dual Theme Layering: a second theme on top of the primary theme with its own opacity (10% to 100%).
 - Multi-Monitor Mode: all displays, Panoramic Span (seam suppression across touching monitors), Desk Symmetry (mirrored layout), per-display themes, and custom display selection.
 - Audio capture: WASAPI loopback of the default output device. Audio is analyzed in memory for visual amplitude and is never recorded, stored or transmitted.
-- Price and license: free, MIT license.
+- Price: free.
 - System requirements: Windows 10 or 11 (64-bit), dual-core Intel i3 or AMD Ryzen 3 or better, 4 GB RAM (8 GB recommended), about 500 MB free storage, any WASAPI-compatible audio output device. No internet needed after installation, except for Desktop Lyrics lookups.
 
 ## Pages
@@ -29,7 +29,7 @@ Current version: 3.0.0 (the "Winter Update"). Platform: Windows only. There are 
 ## Download and source
 
 - [Latest release (Windows installer)](https://github.com/SamXop123/Paraline/releases/latest)
-- [GitHub repository (MIT)](https://github.com/SamXop123/Paraline)
+- [GitHub repository](https://github.com/SamXop123/Paraline)
 - [GitHub issues](https://github.com/SamXop123/Paraline/issues)
 
 ## Optional

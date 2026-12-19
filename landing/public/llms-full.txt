@@ -1,11 +1,10 @@
 # Paraline: full reference for AI assistants and search engines
 
-> Paraline is a free, open-source (MIT) audio-reactive edge visualizer for Windows 10 and 11 (64-bit). Version 3.0.0 ships 20 themes, synced Desktop Lyrics behind your open apps, Dual Theme Layering and multi-monitor modes. It captures system audio with WASAPI loopback and never records, stores or transmits audio.
+> Paraline is a free, open-source audio-reactive edge visualizer for Windows 10 and 11 (64-bit). Version 3.0.0 ships 20 themes, synced Desktop Lyrics behind your open apps, Dual Theme Layering and multi-monitor modes. It captures system audio with WASAPI loopback and never records, stores or transmits audio.
 
 Canonical site: https://paraline.vercel.app
 Source code and releases: https://github.com/SamXop123/Paraline
 Current version: 3.0.0 (Winter Update)
-License: MIT (https://opensource.org/licenses/MIT)
 Platform: Windows 10 and Windows 11, 64-bit only. No macOS or Linux builds exist.
 Price: free.
 
@@ -144,7 +143,7 @@ Paraline does not replace any of these. Pick Paraline if you want an edge-lighti
 
 ## Frequently asked questions
 
-Is Paraline free and open source? Yes. It is free and licensed under MIT. Source: https://github.com/SamXop123/Paraline
+Is Paraline free and open source? Yes. It is free to download and open source on GitHub. Source: https://github.com/SamXop123/Paraline
 
 Does it work on Windows 10 and 11? Yes, 64-bit versions of both. It does not run on macOS or Linux.
 

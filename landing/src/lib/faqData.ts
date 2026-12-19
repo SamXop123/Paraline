@@ -27,7 +27,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "Is Paraline free and open source?",
     answer:
-      "Yes. Paraline is free to download and use, and its source code is published on GitHub under the MIT license.",
+      "Yes. Paraline is free to download and use, and its source code is available on GitHub.",
   },
   {
     question: "Does Paraline slow down games or my PC?",

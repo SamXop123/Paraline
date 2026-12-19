@@ -10,7 +10,6 @@ export const SITE_URL = "https://paraline.vercel.app";
 export const SITE_NAME = "Paraline";
 export const APP_VERSION = "3.0.0";
 export const RELEASES_URL = `${GITHUB_URL}/releases/latest`;
-export const LICENSE_URL = "https://opensource.org/licenses/MIT";
 
 export const SITE_TAGLINE = "Windows Audio Visualizer & Desktop Lyrics";
 export const SITE_DESCRIPTION =
@@ -38,7 +37,7 @@ export const SOFTWARE_FEATURES = [
   "Focus Mode that dims the visualizer while you are actively using your PC",
   "WASAPI loopback capture of system audio with no audio recorded, stored or transmitted",
   "Transparent click-through overlay controlled from the system tray",
-  "Free and open source under the MIT license",
+  "Free to download and open source on GitHub",
 ];
 
 export const SOFTWARE_REQUIREMENTS =
