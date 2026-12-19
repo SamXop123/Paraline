@@ -1,12 +1,13 @@
 "use client";
 
-import { motion } from "framer-motion";
 import Link from "next/link";
 import { GITHUB_URL } from "@/lib/paraline-api";
+
 import { Logo } from "./Logo";
 import { 
   Home, 
   Image as ImageIcon, 
+  Type,
   Settings, 
   FileText, 
   HelpCircle, 
@@ -15,8 +16,6 @@ import {
   Laptop,
   ShieldCheck
 } from "lucide-react";
-
-
 const Github = ({ className, strokeWidth = 2 }: { className?: string; strokeWidth?: number }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -42,7 +41,9 @@ export function Footer() {
 
         {/* Left Side */}
         <div className="flex flex-col items-start justify-center md:items-start md:text-left">
-          <Logo />
+          <Link href="/" aria-label="Paraline home" className="rounded-2xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-400">
+            <Logo />
+          </Link>
           <span className="mt-2 text-[10px] font-medium tracking-[0.15em] text-muted/80 uppercase">
             Paraline brings life to your desktop edges <br />with beautiful, reactive ambient lighting. 
           </span>
@@ -50,29 +51,30 @@ export function Footer() {
 
         {/* Right Side: Links */}
         <div className="grid w-auto grid-cols-2 gap-x-8 gap-y-10 sm:flex sm:flex-wrap sm:justify-center">
-          <div className="flex flex-col items-start gap-6">
-            <h1 className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-purple-400/80">Product</h1>
+          <nav aria-label="Product links" className="flex flex-col items-start gap-6">
+            <p className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-purple-400/80">Product</p>
             <Link href="/" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Home />Home</Link>
-            <Link href="/#themes" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><ImageIcon />Theme Gallery</Link>
+            <Link href="/themes" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><ImageIcon />Theme Gallery</Link>
+            <Link href="/lyrics" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Type />Desktop Lyrics</Link>
             <Link href="/settings" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Settings />Configuration</Link>
             <Link href="/#download" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Download />Get Paraline</Link>
-          </div>
-          <div className="flex flex-col items-start gap-6">
-            <h1 className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-cyan-400/80">Resources</h1>
-            <a href="/requirements" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Laptop />System Requirements</a>
-            <a href="/faq" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><HelpCircle />FAQ</a>
-            <a href="/installation" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Download/>Installation guide</a>
-          </div>
-          <div className="flex flex-col items-start gap-6">
-            <h1 className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-green-400/80">Support</h1>
+          </nav>
+          <nav aria-label="Resources links" className="flex flex-col items-start gap-6">
+            <p className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-cyan-400/80">Resources</p>
+            <Link href="/requirements" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Laptop />System Requirements</Link>
+            <Link href="/faq" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><HelpCircle />FAQ</Link>
+            <Link href="/installation" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Download/>Installation guide</Link>
+          </nav>
+          <nav aria-label="Support links" className="flex flex-col items-start gap-6">
+            <p className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-green-400/80">Support</p>
             <Link href="/contact" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><HeadphonesIcon />Contact Us</Link>
-            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" aria-label="Open GitHub in new tab" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Github />GitHub</a>
-          </div>
-          <div className="flex flex-col items-start gap-6">
-            <h1 className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-pink-400/80">Legal</h1>
-            <a href="/terms" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><FileText />Terms & Conditions</a>
-            <a href="/privacy" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><ShieldCheck />Privacy Policy</a>
-          </div>
+            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" aria-label="Paraline source code on GitHub (opens in new tab)" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><Github />GitHub</a>
+          </nav>
+          <nav aria-label="Legal links" className="flex flex-col items-start gap-6">
+            <p className="text-[12px] font-extrabold uppercase tracking-[0.25em] text-pink-400/80">Legal</p>
+            <Link href="/terms" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><FileText />Terms & Conditions</Link>
+            <Link href="/privacy" className="flex justify-center items-center gap-2 text-[15px] transition-transform duration-300 hover:translate-x-1"><ShieldCheck />Privacy Policy</Link>
+          </nav>
         </div>
       </div>
       

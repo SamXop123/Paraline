@@ -130,6 +130,9 @@ export function DownloadButton({ className, variant = "primary", children, style
 
   return (
     <motion.button
+      type="button"
+      aria-live="polite"
+      aria-busy={status === "connecting" || status === "downloading"}
       onClick={handleDownload}
       whileTap={status === "idle" ? { scale: 0.95 } : undefined}
       transition={{ type: "spring", stiffness: 400, damping: 25 }}
@@ -148,6 +151,9 @@ export function DownloadButton({ className, variant = "primary", children, style
             <span className="text-sm font-extrabold tracking-[0.2em] uppercase">Download for Windows</span>
           </>
         )
+      )}
+      {status === "idle" && (
+        <span className="sr-only"> (Paraline installer for Windows 10 and 11, free and open source)</span>
       )}
       {status === "connecting" && (
         <>
