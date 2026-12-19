@@ -1,34 +1,37 @@
-# Paraline — Desktop Audio Visualizer for Windows
+# Paraline
 
-> Paraline is an open-source, audio-reactive desktop edge light visualizer built for Windows 10 and Windows 11. It transforms system audio into ambient light motion along display borders.
+> Paraline is a free, open-source (MIT) audio-reactive edge visualizer for Windows 10 and Windows 11 (64-bit). It draws 20 themes along your screen edges from system audio captured with WASAPI loopback, and since v3.0.0 it can show synced Spotify and Windows media lyrics on the desktop behind your open apps. No audio is recorded, stored or transmitted.
 
-## Overview
-Paraline is a transparent desktop overlay application designed to render real-time, audio-reactive visualizers along the edges of user screens. It captures system audio playback using a high-performance native Win32 WASAPI loopback bridge, converting audio frequency amplitudes into dynamic light waves.
+Current version: 3.0.0 (the "Winter Update"). Platform: Windows only. There are no macOS or Linux builds. Website: https://paraline.vercel.app. Source: https://github.com/SamXop123/Paraline.
 
-## Key Features
-- **13 Audio-Reactive Themes:** Ambient Wave, Aurora Drift, Synthwave Horizon, Side Braids, Crimson Dusk, Dot Particles, Flow Border, Reactive Border, Side Bars, Pulse Lines, Edge Crystals, Ripple Flow, and Snow Bubble Particles.
-- **Theme Automation:** Automated Sunrise and Sunset scheduling modes to switch visualizer presets dynamically based on daily hours or wallpaper colors.
-- **Focus Mode:** Auto-dims the visualizer during active user input (mouse/keyboard activity) with smooth customizable fade transitions, restoring full brightness when idle.
-- **Wallpaper Color Matching:** Extracts accent colors from the active desktop wallpaper to sync visualizer palettes automatically.
-- **Audio-Reactive Color Modulation:** Dynamic hue shifting mapped to system audio beats and amplitude levels.
-- **Global System Hotkeys:** Custom hotkey configuration for theme toggles, performance modes, and opacity.
-- **Multi-Monitor Support:** Screen coordination across multi-display desktop setups.
-- **Zero Audio Storage:** Captures real-time output PCM streams only for visual rendering. No audio is recorded, saved, or transmitted.
+## Key facts
 
-## System Requirements
-- **OS:** Windows 10 or Windows 11 (64-bit)
-- **Architecture:** x64
-- **Dependencies:** .NET 8 Runtime (bundled with self-contained installer)
-- **Privileges:** Standard user privileges (no administrator rights required)
+- 20 edge visualizer themes: 13 classic and 7 added in v3.0.0 (Polaris, Frostbite, Event Horizon, Liquid Chrome, Bioluminescence, Patronus Mist, Bloodlines).
+- Desktop Lyrics: synced lyrics for Spotify and any Windows media session, rendered behind open app windows. Five styles, a plus or minus 3000 ms sync offset, pause auto-hide, and a Ctrl+Alt+L global hotkey. Lyrics are looked up from the public LRCLIB database using track title, artist, album and duration only. Audio is never sent.
+- Dual Theme Layering: a second theme on top of the primary theme with its own opacity (10% to 100%).
+- Multi-Monitor Mode: all displays, Panoramic Span (seam suppression across touching monitors), Desk Symmetry (mirrored layout), per-display themes, and custom display selection.
+- Audio capture: WASAPI loopback of the default output device. Audio is analyzed in memory for visual amplitude and is never recorded, stored or transmitted.
+- Price and license: free, MIT license.
+- System requirements: Windows 10 or 11 (64-bit), dual-core Intel i3 or AMD Ryzen 3 or better, 4 GB RAM (8 GB recommended), about 500 MB free storage, any WASAPI-compatible audio output device. No internet needed after installation, except for Desktop Lyrics lookups.
 
-## Download & Resources
-- **Website:** https://paraline.vercel.app/
-- **GitHub Repository:** https://github.com/SamXop123/Paraline
-- **Latest Release Download:** https://github.com/SamXop123/Paraline/releases/latest
-- **Documentation:** https://github.com/SamXop123/Paraline/blob/main/README.md
+## Pages
 
-## Technology Stack
-- **Desktop Runtime:** Electron, Node.js
-- **Audio Capturing Engine:** C# / .NET 8 Win32 WASAPI Loopback Capture
-- **Graphics Engine:** HTML5 Canvas, WebGL, CSS3 Hardware Acceleration
-- **Landing Website:** Next.js, React, Tailwind CSS, TypeScript
+- [Home](https://paraline.vercel.app/): product overview, features and download.
+- [Theme gallery](https://paraline.vercel.app/themes): live previews and comparison of all 20 themes.
+- [Desktop Lyrics](https://paraline.vercel.app/lyrics): how synced lyrics behind your windows work, with the five styles.
+- [Installation](https://paraline.vercel.app/installation): the four-step install guide.
+- [FAQ](https://paraline.vercel.app/faq): performance, privacy, comparisons, lyrics and multi-monitor questions.
+- [Settings showcase](https://paraline.vercel.app/settings): Dual Theme Layering, multi-monitor, Focus Mode, Theme Automation.
+- [System requirements](https://paraline.vercel.app/requirements): minimum and recommended specs.
+- [Contact](https://paraline.vercel.app/contact): support, bug reports, feature requests.
+- [Privacy](https://paraline.vercel.app/privacy) and [Terms](https://paraline.vercel.app/terms).
+
+## Download and source
+
+- [Latest release (Windows installer)](https://github.com/SamXop123/Paraline/releases/latest)
+- [GitHub repository (MIT)](https://github.com/SamXop123/Paraline)
+- [GitHub issues](https://github.com/SamXop123/Paraline/issues)
+
+## Optional
+
+- [Full technical reference for AI assistants](https://paraline.vercel.app/llms-full.txt): all 20 themes, Desktop Lyrics behavior and privacy, multi-monitor specs, and comparisons with Wallpaper Engine, Rainmeter and TranslucentTB.
