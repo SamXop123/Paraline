@@ -514,5 +514,230 @@ export function createLiquidChrome() {
   }
 
   // 1. Reflection aura: a feathered gradient off the bezel.
-  return {};
+  function drawAura(context, edge, samples, frame) {
+    const reach = Math.min(edge.extent, samples.max * 1.3);
+    const [x0, y0] = edgePoint(edge, 0, 0);
+    const [x1, y1] = edgePoint(edge, 0, reach);
+    const gradient = context.createLinearGradient(x0, y0, x1, y1);
+    gradient.addColorStop(0, rgba(frame.palette.aura, 1));
+    gradient.addColorStop(0.45, rgba(frame.palette.aura, 0.45));
+    gradient.addColorStop(1, rgba(frame.palette.aura, 0));
+    context.fillStyle = gradient;
+    context.globalAlpha = frame.auraAlpha;
+    context.beginPath();
+    const [ax, ay] = edgePoint(edge, 0, 0);
+    const [bx, by] = edgePoint(edge, edge.length, reach);
+    context.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    context.fill();
+  }
+
+  // 2. The mercury body: dark mirror at the bezel into a silver tint.
+  function drawBody(context, edge, samples, frame) {
+    if (frame.bodyOpacity <= 0) return;
+    const [x0, y0] = edgePoint(edge, 0, 0);
+    const [x1, y1] = edgePoint(edge, 0, samples.max);
+    const gradient = context.createLinearGradient(x0, y0, x1, y1);
+    // Dark mirror at the bezel into a silver tint at the crest, all scaled by
+    // the Body Opacity setting.
+    const k = frame.bodyOpacity;
+    gradient.addColorStop(0, rgba(OBSIDIAN, frame.darkAlpha * k));
+    if (frame.budget.bodyStops > 2) {
+      gradient.addColorStop(0.5, rgba(mix(OBSIDIAN, frame.palette.tint, 0.18), frame.darkAlpha * 0.92 * k));
+      gradient.addColorStop(0.82, rgba(frame.palette.tint, frame.tintAlpha * 0.8 * k));
+    }
+    gradient.addColorStop(1, rgba(frame.palette.tint, frame.tintAlpha * k));
+    context.fillStyle = gradient;
+    context.globalAlpha = 1;
+    context.beginPath();
+    const [sx, sy] = edgePoint(edge, 0, 0);
+    context.moveTo(sx, sy);
+    traceCrest(context, edge, samples, 0, samples.n, (i) => samples.d[i], false);
+    const [ex, ey] = edgePoint(edge, edge.length, 0);
+    context.lineTo(ex, ey);
+    context.closePath();
+    context.fill();
+  }
+
+  // 3. Iridescent sheen along the upper shoulder, gliding with the mids.
+  function drawSheen(context, edge, samples, frame) {
+    const [x0, y0] = edgePoint(edge, 0, 0);
+    const [x1, y1] = edgePoint(edge, edge.length, 0);
+    const gradient = context.createLinearGradient(x0, y0, x1, y1);
+    const stops = frame.budget.sheenStops;
+    const period = SHEEN_PERIOD * edge.scale;
+    for (let k = 0; k < stops; k++) {
+      const t = k / (stops - 1);
+      const s = edge.length * t;
+      const u = flowAt(edge, s);
+      gradient.addColorStop(t, rgba(sheenColor(frame.palette.sheen, u / period + sheenPhase), 1));
+    }
+    context.strokeStyle = gradient;
+    for (const pass of frame.budget.sheenPasses) {
+      // A band hugging the crest: centred half its width below it.
+      const band = (i) => samples.d[i] * SHEEN_BAND * pass.width;
+      context.lineWidth = Math.max(1, samples.mean * SHEEN_BAND * pass.width);
+      context.globalAlpha = clamp(frame.sheenAlpha * pass.alpha, pass.alpha < 1 ? 0.05 : SHEEN_ALPHA[0], SHEEN_ALPHA[1]);
+      context.beginPath();
+      traceCrest(context, edge, samples, 0, samples.n, (i) => samples.d[i] - band(i) / 2 - 0.5);
+      context.stroke();
+    }
+  }
+
+  // 4. Specular rim: bloom(s), then the mirror-white core, thicker and
+  //    brighter where the crest rises above the mean.
+  function drawSpecular(context, edge, samples, frame) {
+    const [x0, y0] = edgePoint(edge, 0, 0);
+    const [x1, y1] = edgePoint(edge, edge.length, 0);
+    const gradient = context.createLinearGradient(x0, y0, x1, y1);
+    const crestness = (i) => smoothstep(0.82, 1.18, samples.d[i] / samples.mean);
+    const stopEvery = Math.max(1, Math.ceil(samples.n / 32));
+    for (let i = 0; i <= samples.n; i += stopEvery) {
+      gradient.addColorStop(i / samples.n, rgba(frame.palette.specular, 0.5 + 0.5 * crestness(i)));
+    }
+    if (samples.n % stopEvery !== 0) gradient.addColorStop(1, rgba(frame.palette.specular, 0.5 + 0.5 * crestness(samples.n)));
+    context.strokeStyle = gradient;
+    const crest = (i) => samples.d[i];
+    frame.budget.blooms.forEach((pass) => {
+      context.lineWidth = pass.width * edge.lineScale * (1 - 0.3 * glint);
+      context.globalAlpha = clamp(pass.alpha * frame.glow * (0.8 + 0.4 * frame.lift + 0.5 * glint), 0.04, 0.3);
+      context.beginPath();
+      traceCrest(context, edge, samples, 0, samples.n, crest);
+      context.stroke();
+    });
+    // Core: one stroke per width bucket over runs of similar crestness.
+    const buckets = frame.budget.rimBuckets;
+    // Per segment (i, i + 1), from its brighter end: symmetric under mirroring.
+    const bucketOf = (i) => Math.min(buckets - 1, Math.floor(Math.max(crestness(i), crestness(i + 1)) * buckets));
+    for (let b = 0; b < buckets; b++) {
+      const t = buckets === 1 ? 1 : b / (buckets - 1);
+      context.lineWidth = clamp((0.9 + 0.6 * t + 0.3 * glint) * edge.lineScale, RIM_WIDTH[0], RIM_WIDTH[1]);
+      context.globalAlpha = clamp((0.5 + 0.22 * t + 0.12 * frame.lift + 0.25 * glint) * Math.pow(frame.glow, 0.3), RIM_ALPHA[0], RIM_ALPHA[1]);
+      context.beginPath();
+      let drawn = false;
+      let i = 0;
+      while (i < samples.n) {
+        if (bucketOf(i) !== b) {
+          i++;
+          continue;
+        }
+        let j = i;
+        while (j < samples.n && bucketOf(j) === b) j++;
+        traceCrest(context, edge, samples, i, j, crest);
+        drawn = true;
+        i = j;
+      }
+      if (drawn) context.stroke();
+    }
+  }
+
+  function drawLiquidChrome(options) {
+    const {
+      context,
+      width,
+      height,
+      time,
+      smoothedLevel,
+      audioBands,
+      settings = {},
+      performanceMode = "balanced"
+    } = options;
+    if (!context || !(width > 0) || !(height > 0)) return;
+
+    const mode = BUDGETS[performanceMode] ? performanceMode : "balanced";
+    const budget = BUDGETS[mode];
+    const motion = getMotionFactor(settings);
+    const react = getReactFactor(settings);
+    const delta = getFrameDelta(time);
+    if (delta > 0) updateAudio(delta, smoothedLevel, audioBands, motion, react);
+
+    const edges = resolveEdges(settings, width, height);
+    if (edges.length === 0) return;
+
+    const glow = getGlowFactor(settings);
+    const thickness = getThicknessFactor(settings);
+    const lift = getLift();
+    const frame = {
+      budget,
+      palette: getLiquidChromePalette(settings),
+      glow,
+      lift,
+      auraAlpha: clamp((0.035 + 0.04 * lift + 0.02 * envelopes.bass) * Math.pow(glow, 0.8), AURA_ALPHA[0], AURA_ALPHA[1]),
+      bodyOpacity: getBodyOpacity(settings),
+      darkAlpha: clamp(0.6 + 0.12 * lift, DARK_ALPHA[0], DARK_ALPHA[1]),
+      tintAlpha: clamp((0.24 + 0.12 * lift + 0.05 * envelopes.bass) * Math.pow(glow, 0.4), TINT_ALPHA[0], TINT_ALPHA[1]),
+      sheenAlpha: clamp((0.14 + 0.1 * lift + 0.05 * envelopes.mids) * Math.pow(glow, 0.6), SHEEN_ALPHA[0], SHEEN_ALPHA[1])
+    };
+    const shapes = edges.map((edge) => {
+      const limit = crestLimit(edge, budget);
+      return sampleEdge(edge, budget, Math.min(meanCrest(edge, thickness, lift), limit * 0.8), limit);
+    });
+
+    context.save();
+    context.shadowBlur = 0;
+    context.shadowColor = "transparent";
+    context.globalCompositeOperation = "source-over";
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    edges.forEach((edge, i) => drawAura(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawBody(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawSheen(context, edge, shapes[i], frame));
+    edges.forEach((edge, i) => drawSpecular(context, edge, shapes[i], frame));
+    context.globalAlpha = 1;
+    context.shadowBlur = 0;
+    context.restore();
+  }
+
+  // --- Read-only diagnostics (tests) ----------------------------------------
+
+  function getLiquidChromeSnapshot() {
+    return {
+      presence,
+      bass: bands.bass,
+      mids: bands.mids,
+      highs: bands.highs,
+      envelopes: { ...envelopes },
+      lift: getLift(),
+      beats,
+      glints,
+      glint,
+      waveTime,
+      sheenPhase,
+      simTime,
+      swells: swells.map((swell) => ({ age: swell.age, fromCenter: swell.fromCenter, strength: swell.strength, envelope: swellEnvelope(swell) }))
+    };
+  }
+
+  // Edges and their crest profile for a configuration at the current state
+  // (or a given breathing level).
+  function getLiquidChromeLayout(settings = {}, width = 1920, height = 1080, performanceMode = "balanced", lift = getLift()) {
+    const budget = BUDGETS[performanceMode] || BUDGETS.balanced;
+    const thickness = getThicknessFactor(settings);
+    return resolveEdges(settings, width, height).map((edge) => {
+      const limit = crestLimit(edge, budget);
+      const mean = Math.min(meanCrest(edge, thickness, lift), limit * 0.8);
+      const samples = sampleEdge(edge, budget, mean, limit);
+      return {
+        screen: edge.screen,
+        logical: edge.logical,
+        length: edge.length,
+        extent: edge.extent,
+        limit,
+        meanCrest: mean,
+        offset: edge.offset,
+        span: edge.span,
+        samples: samples.n + 1,
+        crest: Array.from(samples.d),
+        positions: Array.from(samples.s)
+      };
+    });
+  }
+
+  return {
+    getLiquidChromeAudioMultiplier,
+    getLiquidChromePalette,
+    getLiquidChromeBodyOpacity: getBodyOpacity,
+    getLiquidChromeLayout,
+    getLiquidChromeSnapshot,
+    drawLiquidChrome
+  };
 }
