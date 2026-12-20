@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0a0f1a"/>
+    </linearGradient>
+    <radialGradient id="cornerPool" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="rgba(190, 18, 60, 0.34)"/>
+      <stop offset="55%" stop-color="rgba(88, 12, 23, 0.14)"/>
+      <stop offset="100%" stop-color="rgba(88, 12, 23, 0)"/>
+    </radialGradient>
+    <linearGradient id="bloodStream" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#580c17"/>
+      <stop offset="35%" stop-color="#be123c"/>
+      <stop offset="55%" stop-color="#f43f5e"/>
+      <stop offset="78%" stop-color="#be123c"/>
+      <stop offset="100%" stop-color="#580c17"/>
+      <animate attributeName="x1" values="-50%;25%;-50%" dur="4.2s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="100%;175%;100%" dur="4.2s" repeatCount="indefinite"/>
+    </linearGradient>
+    <linearGradient id="goldCrest" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="rgba(245, 158, 11, 0.15)"/>
+      <stop offset="45%" stop-color="#fbbf24"/>
+      <stop offset="70%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="rgba(245, 158, 11, 0.15)"/>
+      <animate attributeName="x1" values="-40%;30%;-40%" dur="4.2s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="110%;180%;110%" dur="4.2s" repeatCount="indefinite"/>
+    </linearGradient>
+    <filter id="crimsonGlow" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <clipPath id="screen">
+      <rect x="35" y="35" width="570" height="290" rx="25"/>
+    </clipPath>
+  </defs>
+
+  <rect width="640" height="360" rx="32" fill="url(#bg)"/>
+  <rect x="34" y="34" width="572" height="292" rx="26" fill="#040508" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+
+  <g clip-path="url(#screen)">
+    <!-- Recessed corner crimson pools -->
+    <circle cx="40" cy="320" r="85" fill="url(#cornerPool)">
+      <animate attributeName="opacity" values="0.65;1;0.65" dur="2.6s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="600" cy="320" r="85" fill="url(#cornerPool)">
+      <animate attributeName="opacity" values="0.65;1;0.65" dur="2.6s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Whisper-faint rotating bronze astrolabe dials -->
+    <g stroke="rgba(245, 158, 11, 0.22)" stroke-width="0.9" fill="none">
+      <circle cx="40" cy="320" r="38" stroke-dasharray="6 8">
+        <animateTransform attributeName="transform" type="rotate" from="0 40 320" to="360 40 320" dur="22s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="40" cy="320" r="54" stroke-dasharray="3 10">
+        <animateTransform attributeName="transform" type="rotate" from="360 40 320" to="0 40 320" dur="28s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="600" cy="320" r="38" stroke-dasharray="6 8">
+        <animateTransform attributeName="transform" type="rotate" from="360 600 320" to="0 600 320" dur="22s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="600" cy="320" r="54" stroke-dasharray="3 10">
+        <animateTransform attributeName="transform" type="rotate" from="0 600 320" to="360 600 320" dur="28s" repeatCount="indefinite"/>
+      </circle>
+    </g>
+
+    <!-- Carved bronze channel beds -->
+    <g fill="none" stroke="rgba(88, 12, 23, 0.55)" stroke-width="4" stroke-linecap="round">
+      <path d="M 46 175 L 46 286 Q 46 312 74 312 L 566 312 Q 594 312 594 286 L 594 175"/>
+      <path d="M 57 195 L 57 278 Q 57 300 84 300 C 175 300, 220 293, 320 293 C 420 293, 465 300, 556 300 Q 583 300 583 278 L 583 195"/>
+      <path d="M 150 300 C 195 282, 245 282, 290 293 M 350 293 C 395 282, 445 282, 490 300"/>
+    </g>
+
+    <!-- Soft crimson stream halos -->
+    <g fill="none" stroke="#be123c" stroke-width="6" opacity="0.28" filter="url(#crimsonGlow)" stroke-linecap="round">
+      <path d="M 46 175 L 46 286 Q 46 312 74 312 L 566 312 Q 594 312 594 286 L 594 175"/>
+      <path d="M 57 195 L 57 278 Q 57 300 84 300 C 175 300, 220 293, 320 293 C 420 293, 465 300, 556 300 Q 583 300 583 278 L 583 195"/>
+      <animate attributeName="opacity" values="0.2;0.42;0.2" dur="2.6s" repeatCount="indefinite"/>
+    </g>
+
+    <!-- Velvet-crimson flowing cores -->
+    <g fill="none" stroke="url(#bloodStream)" stroke-width="2" stroke-linecap="round">
+      <path d="M 46 175 L 46 286 Q 46 312 74 312 L 566 312 Q 594 312 594 286 L 594 175"/>
+      <path d="M 57 195 L 57 278 Q 57 300 84 300 C 175 300, 220 293, 320 293 C 420 293, 465 300, 556 300 Q 583 300 583 278 L 583 195"/>
+      <path d="M 150 300 C 195 282, 245 282, 290 293 M 350 293 C 395 282, 445 282, 490 300"/>
+    </g>
+
+    <!-- Molten-gold stream crests + fork sparks -->
+    <g fill="none" stroke="url(#goldCrest)" stroke-width="0.9" stroke-linecap="round">
+      <path d="M 46 210 L 46 286 Q 46 312 74 312 L 566 312 Q 594 312 594 286 L 594 210"/>
+      <path d="M 57 220 L 57 278 Q 57 300 84 300 C 175 300, 220 293, 320 293 C 420 293, 465 300, 556 300 Q 583 300 583 278 L 583 220"/>
+    </g>
+
+    <circle cx="150" cy="300" r="2" fill="#fef08a">
+      <animate attributeName="opacity" values="0.1;0.95;0.1" dur="1.9s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="290" cy="293" r="1.8" fill="#fbbf24">
+      <animate attributeName="opacity" values="0.15;0.9;0.15" dur="2.3s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="490" cy="300" r="2" fill="#fef08a">
+      <animate attributeName="opacity" values="0.1;0.95;0.1" dur="2.1s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

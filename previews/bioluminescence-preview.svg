@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0a0f1a"/>
+    </linearGradient>
+    <linearGradient id="abyssalWash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(79, 70, 229, 0)"/>
+      <stop offset="60%" stop-color="rgba(79, 70, 229, 0.16)"/>
+      <stop offset="100%" stop-color="rgba(45, 212, 191, 0.12)"/>
+    </linearGradient>
+    <radialGradient id="bellGlow" cx="0.5" cy="0.65" r="0.6">
+      <stop offset="0%" stop-color="rgba(236, 254, 255, 0.34)"/>
+      <stop offset="45%" stop-color="rgba(45, 212, 191, 0.18)"/>
+      <stop offset="100%" stop-color="rgba(79, 70, 229, 0)"/>
+    </radialGradient>
+    <filter id="veilBlur" x="-30%" y="-40%" width="160%" height="180%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <clipPath id="screen">
+      <rect x="35" y="35" width="570" height="290" rx="25"/>
+    </clipPath>
+  </defs>
+
+  <rect width="640" height="360" rx="32" fill="url(#bg)"/>
+  <rect x="34" y="34" width="572" height="292" rx="26" fill="#040508" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>
+
+  <g clip-path="url(#screen)">
+    <!-- Abyssal wash along bottom bezel -->
+    <rect x="35" y="218" width="570" height="108" fill="url(#abyssalWash)"/>
+
+    <!-- Translucent medusa veil 1 (left) -->
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0 0;16 -6;0 0" dur="6.2s" repeatCount="indefinite"/>
+      <ellipse cx="165" cy="306" rx="68" ry="48" fill="url(#bellGlow)">
+        <animate attributeName="opacity" values="0.65;1;0.65" dur="3.4s" repeatCount="indefinite"/>
+      </ellipse>
+      <path d="M 118 302 C 134 260, 196 260, 212 302" fill="none" stroke="#2dd4bf" stroke-width="8" opacity="0.16" filter="url(#veilBlur)"/>
+      <path d="M 122 300 C 138 265, 192 265, 208 300" fill="none" stroke="#ecfeff" stroke-width="2" opacity="0.48"/>
+      <path d="M 148 298 Q 140 312 146 324 M 165 296 Q 172 310 165 324 M 182 298 Q 176 312 183 324" fill="none" stroke="#2dd4bf" stroke-width="1" opacity="0.34"/>
+    </g>
+
+    <!-- Translucent medusa veil 2 (center hero) -->
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0 0;18 -8;0 0" dur="7.4s" repeatCount="indefinite"/>
+      <ellipse cx="325" cy="296" rx="84" ry="58" fill="url(#bellGlow)">
+        <animate attributeName="opacity" values="0.72;1;0.72" dur="3.0s" repeatCount="indefinite"/>
+      </ellipse>
+      <path d="M 268 296 C 288 242, 362 242, 382 296" fill="none" stroke="#2dd4bf" stroke-width="10" opacity="0.18" filter="url(#veilBlur)"/>
+      <path d="M 274 294 C 292 248, 358 248, 376 294" fill="none" stroke="#2dd4bf" stroke-width="4" opacity="0.26"/>
+      <path d="M 278 293 C 296 254, 354 254, 372 293" fill="none" stroke="#ecfeff" stroke-width="1.8" opacity="0.58"/>
+      <path d="M 304 292 Q 294 310 302 325 M 325 289 Q 334 307 325 325 M 346 292 Q 338 310 347 325" fill="none" stroke="#ecfeff" stroke-width="1" opacity="0.38"/>
+    </g>
+
+    <!-- Translucent medusa veil 3 (right) -->
+    <g>
+      <animateTransform attributeName="transform" type="translate" values="0 0;14 -5;0 0" dur="6.8s" repeatCount="indefinite"/>
+      <ellipse cx="490" cy="308" rx="64" ry="44" fill="url(#bellGlow)">
+        <animate attributeName="opacity" values="0.6;0.95;0.6" dur="3.8s" repeatCount="indefinite"/>
+      </ellipse>
+      <path d="M 446 304 C 462 264, 518 264, 534 304" fill="none" stroke="#2dd4bf" stroke-width="8" opacity="0.15" filter="url(#veilBlur)"/>
+      <path d="M 450 302 C 465 268, 515 268, 530 302" fill="none" stroke="#ecfeff" stroke-width="1.7" opacity="0.44"/>
+      <path d="M 476 300 Q 469 312 475 324 M 495 299 Q 501 312 495 324" fill="none" stroke="#2dd4bf" stroke-width="0.95" opacity="0.32"/>
+    </g>
+
+    <!-- Sparkling plankton motes -->
+    <circle cx="135" cy="272" r="1.4" fill="#ecfeff">
+      <animate attributeName="cy" values="285;255;285" dur="4.2s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.2;0.9;0.2" dur="2.1s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="242" cy="260" r="1.6" fill="#2dd4bf">
+      <animate attributeName="cy" values="278;244;278" dur="4.8s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.15;0.85;0.15" dur="2.6s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="398" cy="256" r="1.5" fill="#ecfeff">
+      <animate attributeName="cy" values="272;242;272" dur="5.1s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.25;0.95;0.25" dur="1.9s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="525" cy="270" r="1.3" fill="#2dd4bf">
+      <animate attributeName="cy" values="284;258;284" dur="4.5s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0.2;0.85;0.2" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>
