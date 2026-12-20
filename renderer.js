@@ -194,7 +194,10 @@ let visualizerState = {
     tone: "blue",
     sensitivity: "medium",
     edgeMode: "bottom",
-    glowStrength: "medium"
+    glowStrength: "medium",
+    opacity: "medium",
+    customGlowStrength: 30,
+    customOpacity: 60
   },
   reactiveBorder: {
     colorStyle: "rainbow",

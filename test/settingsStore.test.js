@@ -1558,3 +1558,25 @@ test("settingsStore - createDefaultSettings clones nested arrays, accepts duplic
   assert.strictEqual(partial.auroraDrift.intensity, "vivid");
   assert.strictEqual(partial.ambientWave.sensitivity, "high");
 });
+
+test("settingsStore - ambientWave opacity, customOpacity, and customGlowStrength defaults and clamping", () => {
+  const defaults = createDefaultSettings();
+  assert.strictEqual(defaults.ambientWave.opacity, "medium");
+  assert.strictEqual(defaults.ambientWave.customOpacity, 60);
+  assert.strictEqual(defaults.ambientWave.customGlowStrength, 30);
+
+  const amb = (patch) => sanitizeSettings({ ambientWave: patch }).ambientWave;
+  assert.strictEqual(amb({ opacity: "subtle" }).opacity, "subtle");
+  assert.strictEqual(amb({ opacity: "high" }).opacity, "high");
+  assert.strictEqual(amb({ opacity: "custom", customOpacity: 25 }).customOpacity, 25);
+  assert.strictEqual(amb({ opacity: "invalid" }).opacity, "medium");
+  assert.strictEqual(amb({ customOpacity: 250 }).customOpacity, 100);
+  assert.strictEqual(amb({ customOpacity: -5 }).customOpacity, 1);
+  assert.strictEqual(amb({ customOpacity: "abc" }).customOpacity, 60);
+
+  assert.strictEqual(amb({ glowStrength: "custom", customGlowStrength: 15 }).customGlowStrength, 15);
+  assert.strictEqual(amb({ glowStrength: "custom", customGlow: "45" }).customGlowStrength, 45);
+  assert.strictEqual(amb({ customGlowStrength: 60, customGlow: 10 }).customGlowStrength, 60);
+  assert.strictEqual(amb({ customGlowStrength: 250 }).customGlowStrength, 100);
+  assert.strictEqual(amb({ customGlowStrength: "abc" }).customGlowStrength, 30);
+});

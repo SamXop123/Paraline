@@ -171,6 +171,66 @@ test("multiMonitorThemes - ambientWave and shared wave functions preserve xOffse
   assert.ok(ctx.drawn.length > 0);
 });
 
+test("multiMonitorThemes - ambientWave glowStrength, opacity scaling, and edge suppression", () => {
+  loadTheme("ambientWave.js");
+  const {
+    getAmbientGlowScale,
+    getAmbientOpacityScale,
+    drawAmbientWave
+  } = window.ParalineAmbientWave;
+
+  assert.ok(getAmbientGlowScale({ glowStrength: "soft" }) < getAmbientGlowScale({ glowStrength: "medium" }));
+  assert.ok(getAmbientGlowScale({ glowStrength: "medium" }) < getAmbientGlowScale({ glowStrength: "strong" }));
+  assert.strictEqual(getAmbientGlowScale({ glowStrength: "custom", customGlowStrength: 30 }), getAmbientGlowScale({ glowStrength: "medium" }));
+  assert.ok(getAmbientGlowScale({ glowStrength: "custom", customGlowStrength: 10 }) < getAmbientGlowScale({ glowStrength: "custom", customGlowStrength: 80 }));
+
+  assert.ok(getAmbientOpacityScale({ opacity: "subtle" }) < getAmbientOpacityScale({ opacity: "medium" }));
+  assert.ok(getAmbientOpacityScale({ opacity: "medium" }) < getAmbientOpacityScale({ opacity: "high" }));
+  assert.strictEqual(getAmbientOpacityScale({ opacity: "custom", customOpacity: 60 }), getAmbientOpacityScale({ opacity: "medium" }));
+  assert.ok(getAmbientOpacityScale({ opacity: "custom", customOpacity: 15 }) < getAmbientOpacityScale({ opacity: "custom", customOpacity: 95 }));
+
+  const recordStrokes = (settings) => {
+    const strokes = [];
+    const ctx = {
+      ...createMockContext(),
+      globalAlpha: 1,
+      shadowBlur: 0,
+      shadowColor: "transparent",
+      fillRect() {},
+      clip() {},
+      stroke() {
+        strokes.push({ globalAlpha: this.globalAlpha, shadowBlur: this.shadowBlur });
+      }
+    };
+    drawAmbientWave({
+      context: ctx,
+      width: 1280,
+      height: 720,
+      time: 2.0,
+      smoothedLevel: 0.4,
+      latestSource: "helper",
+      edgeGradient: "rgba(0,0,0,0)",
+      settings,
+      performanceMode: "quality"
+    });
+    return { ctx, strokes };
+  };
+
+  const lowOpacity = recordStrokes({ edgeMode: "bottom", opacity: "custom", customOpacity: 20, glowStrength: "medium" });
+  const highOpacity = recordStrokes({ edgeMode: "bottom", opacity: "custom", customOpacity: 90, glowStrength: "medium" });
+  assert.ok(lowOpacity.strokes.length >= 2 && highOpacity.strokes.length >= 2);
+  assert.ok(lowOpacity.strokes[1].globalAlpha < highOpacity.strokes[1].globalAlpha);
+  assert.strictEqual(lowOpacity.ctx.shadowBlur, 0);
+  assert.strictEqual(lowOpacity.ctx.globalAlpha, 1);
+
+  const lowGlow = recordStrokes({ edgeMode: "bottom", glowStrength: "custom", customGlowStrength: 5 });
+  const highGlow = recordStrokes({ edgeMode: "bottom", glowStrength: "custom", customGlowStrength: 90 });
+  assert.ok(lowGlow.strokes[1].shadowBlur < highGlow.strokes[1].shadowBlur);
+
+  const suppressed = recordStrokes({ edgeMode: "both", suppressedEdges: { top: true, bottom: true } });
+  assert.strictEqual(suppressed.strokes.length, 0);
+});
+
 test("multiMonitorThemes - vertically stacked monitors suppress horizontal seams cleanly", () => {
   loadTheme("synthwaveHorizon.js");
   loadTheme("auroraDrift.js");

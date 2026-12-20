@@ -44,7 +44,12 @@ const DEFAULT_SETTINGS = Object.freeze({
     tone: "blue",
     sensitivity: "medium",
     edgeMode: "bottom",
-    glowStrength: "medium"
+    glowStrength: "medium",
+    opacity: "medium",
+    customColors: Object.freeze(["#00f2fe", "#4facfe", "#8ee2ff"]),
+    customSensitivity: 30,
+    customGlowStrength: 30,
+    customOpacity: 60
   }),
   reactiveBorder: Object.freeze({
     colorStyle: "rainbow",
@@ -342,6 +347,7 @@ const VALID_LIQUID_CHROME_MOTION_STYLES = new Set(["calm", "balanced", "energeti
 const VALID_BIOLUMINESCENCE_COLOR_STYLES = new Set(["abyssal", "seafoam", "coralViolet", "moonJelly", "custom"]);
 const VALID_BIOLUMINESCENCE_EDGE_MODES = new Set(["bottom", "top", "both", "sides"]);
 const VALID_BIOLUMINESCENCE_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
+const VALID_AMBIENT_OPACITY = new Set(["subtle", "medium", "high", "custom"]);
 const VALID_COLOR_MODES = new Set(["manual", "adaptive", "wallpaper"]);
 const VALID_DESKTOP_LYRICS_STYLES = new Set(["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]);
 const VALID_DESKTOP_LYRICS_POSITIONS = new Set(["center", "bottom", "top", "topLeft", "bottomLeft"]);
@@ -576,8 +582,11 @@ function sanitizeAmbientWave(input = {}) {
     sensitivity: pick(input.sensitivity, VALID_LEVELS, DEFAULT_SETTINGS.ambientWave.sensitivity),
     edgeMode: pick(input.edgeMode, VALID_EDGE_MODES, DEFAULT_SETTINGS.ambientWave.edgeMode),
     glowStrength: pick(input.glowStrength, VALID_GLOW_STRENGTHS, DEFAULT_SETTINGS.ambientWave.glowStrength),
+    opacity: pick(input.opacity, VALID_AMBIENT_OPACITY, DEFAULT_SETTINGS.ambientWave.opacity),
     customColors: sanitizeCustomColors(input.customColors, DEFAULT_SETTINGS.customColors),
-    customSensitivity: sanitizeSensitivity(input.customSensitivity)
+    customSensitivity: sanitizeSensitivity(input.customSensitivity, DEFAULT_SETTINGS.ambientWave.customSensitivity),
+    customGlowStrength: sanitizeCustomGlowStrength(input.customGlowStrength ?? input.customGlow, DEFAULT_SETTINGS.ambientWave.customGlowStrength),
+    customOpacity: sanitizeSensitivity(input.customOpacity, DEFAULT_SETTINGS.ambientWave.customOpacity)
   };
 }
 

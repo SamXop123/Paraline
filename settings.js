@@ -27,7 +27,8 @@ document.addEventListener('DOMContentLoaded', () => {
             tone: { label: "Tone", options: ["blue", "purple", "warm", "custom"] },
             sensitivity: { label: "Sensitivity", options: ["low", "medium", "high", "custom"] },
             edgeMode: { label: "Edge Mode", options: ["top", "bottom", "both"] },
-            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] }
+            glowStrength: { label: "Glow Strength", options: ["soft", "medium", "strong", "custom"] },
+            opacity: { label: "Opacity", options: ["subtle", "medium", "high", "custom"] }
         },
         reactiveBorder: {
             colorStyle: { label: "Color Style", options: ["rainbow", "neonBlue", "neonPurple", "warmGlow", "custom"] },
@@ -229,6 +230,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const customSpeed = document.getElementById('container-customSpeed');
         const customGlow = document.getElementById('container-customGlow');
         const customBody = document.getElementById('container-customBodyOpacity');
+        const customOpacity = document.getElementById('container-customOpacity');
         
         const schema = THEMES_SCHEMA[theme];
         let showThick = false, showGap = false, showSens = false, showSpeed = false, showGlow = false;
@@ -284,6 +286,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (customGlow) customGlow.style.display = showGlow ? 'block' : 'none';
         if (customBody) {
             customBody.style.display = schema && schema.bodyOpacity && Array.isArray(schema.bodyOpacity.options) && schema.bodyOpacity.options.includes('custom') ? 'block' : 'none';
+        }
+        if (customOpacity) {
+            customOpacity.style.display = schema && schema.opacity && Array.isArray(schema.opacity.options) && schema.opacity.options.includes('custom') ? 'block' : 'none';
         }
         updateDotParticlesBeatControlsVisibility();
     }
@@ -1850,6 +1855,7 @@ refreshThemeProfiles();
     const speedSlider = document.getElementById('customSpeed');
     const glowSlider = document.getElementById('customGlow');
     const bodySlider = document.getElementById('customBodyOpacity');
+    const opacitySlider = document.getElementById('customOpacity');
     
     thicknessSlider.addEventListener('input', (e) => {
         document.getElementById('val-customThickness').textContent = `${e.target.value}`;
@@ -1879,6 +1885,13 @@ refreshThemeProfiles();
         bodySlider.addEventListener('input', (e) => {
             const valBody = document.getElementById('val-customBodyOpacity');
             if (valBody) valBody.textContent = `${e.target.value}%`;
+            dispatchCustomUpdate();
+        });
+    }
+    if (opacitySlider) {
+        opacitySlider.addEventListener('input', (e) => {
+            const valOpacity = document.getElementById('val-customOpacity');
+            if (valOpacity) valOpacity.textContent = `${e.target.value}%`;
             dispatchCustomUpdate();
         });
     }
@@ -1960,6 +1973,11 @@ refreshThemeProfiles();
             bodySlider.value = themeData.customBodyOpacity || 30;
             const valBody = document.getElementById('val-customBodyOpacity');
             if (valBody) valBody.textContent = `${bodySlider.value}%`;
+        }
+        if (opacitySlider) {
+            opacitySlider.value = typeof themeData.customOpacity === 'number' ? themeData.customOpacity : 60;
+            const valOpacity = document.getElementById('val-customOpacity');
+            if (valOpacity) valOpacity.textContent = `${opacitySlider.value}%`;
         }
         
         document.getElementById('val-customThickness').textContent = thicknessSlider.value;
@@ -2049,6 +2067,9 @@ refreshThemeProfiles();
         if (schema.bodyOpacity && Array.isArray(schema.bodyOpacity.options) && schema.bodyOpacity.options.includes('custom')) {
             themePatch.bodyOpacity = "custom";
         }
+        if (schema.opacity && Array.isArray(schema.opacity.options) && schema.opacity.options.includes('custom')) {
+            themePatch.opacity = "custom";
+        }
         speedKeys.forEach(k => {
             if (schema[k] && Array.isArray(schema[k].options) && schema[k].options.includes('custom')) {
                 themePatch[k] = "custom";
@@ -2068,6 +2089,7 @@ refreshThemeProfiles();
             themePatch.customGlowStrength = glowVal;
         }
         if (bodySlider) themePatch.customBodyOpacity = parseInt(bodySlider.value, 10);
+        if (opacitySlider && schema.opacity) themePatch.customOpacity = parseInt(opacitySlider.value, 10);
 
         if (!cachedSettings[activeTheme]) cachedSettings[activeTheme] = {};
         Object.assign(cachedSettings[activeTheme], themePatch);
@@ -2662,6 +2684,11 @@ refreshThemeProfiles();
                 bodySlider.value = activeData.customBodyOpacity;
                 const valBody = document.getElementById('val-customBodyOpacity');
                 if (valBody) valBody.textContent = `${bodySlider.value}%`;
+            }
+            if (opacitySlider) {
+                opacitySlider.value = typeof activeData.customOpacity === 'number' ? activeData.customOpacity : 60;
+                const valOpacity = document.getElementById('val-customOpacity');
+                if (valOpacity) valOpacity.textContent = `${opacitySlider.value}%`;
             }
             
             document.getElementById('val-customThickness').textContent = thicknessSlider.value;
