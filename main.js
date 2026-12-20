@@ -940,11 +940,11 @@ function computeLyricsWindowBounds(display) {
   const position = dl.position || "center";
   const style = dl.style || "kineticPop";
 
-  const scaleFactor = Math.max(0.75, Math.min(1.5, 0.82 + fontScale * 0.24));
-  const baseWidth = style === "posterPunch" ? 820 : 920;
-  const baseHeight = style === "posterPunch" ? 480 : 380;
-  const width = Math.min(area.width, Math.max(680, Math.round(baseWidth * scaleFactor)));
-  const height = Math.min(area.height, Math.max(300, Math.round(baseHeight * scaleFactor)));
+  const scaleFactor = Math.max(0.72, Math.min(1.35, 0.8 + fontScale * 0.2));
+  const baseWidth = style === "posterPunch" ? 700 : 780;
+  const baseHeight = style === "posterPunch" ? 390 : 300;
+  const width = Math.min(area.width, Math.max(560, Math.round(baseWidth * scaleFactor)));
+  const height = Math.min(area.height, Math.max(240, Math.round(baseHeight * scaleFactor)));
   const marginX = Math.round(area.width * 0.04);
   const marginY = Math.round(area.height * 0.045);
 
@@ -1451,7 +1451,7 @@ function sendAudioLevel(value, source, bands = null) {
   );
   if (!lyricsAudioActive) {
     resetAudioSendState(lastAudioSend.lyrics);
-  } else if (now - lastLyricsAudioSentAt >= 32 && shouldSendAudioLevel(lastAudioSend.lyrics, value, source, now, true, validBands)) {
+  } else if (now - lastLyricsAudioSentAt >= 50 && shouldSendAudioLevel(lastAudioSend.lyrics, value, source, now, true, validBands)) {
     lastLyricsAudioSentAt = now;
     const payload = validBands
       ? { value, source, bass: validBands.bass, mids: validBands.mids, highs: validBands.highs }
@@ -2276,6 +2276,15 @@ function buildAmbientWaveMenuItems() {
         type: "radio",
         checked: ambientSettings.glowStrength === strength,
         click: () => updateSettings({ ambientWave: { glowStrength: strength } })
+      }))
+    },
+    {
+      label: "Opacity",
+      submenu: ["subtle", "medium", "high"].map((opacity) => ({
+        label: opacity[0].toUpperCase() + opacity.slice(1),
+        type: "radio",
+        checked: ambientSettings.opacity === opacity,
+        click: () => updateSettings({ ambientWave: { opacity } })
       }))
     }
   ];

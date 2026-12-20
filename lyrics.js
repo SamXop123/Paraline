@@ -16,6 +16,7 @@
   const VALID_STYLES = new Set(["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]);
   const VALID_POSITIONS = new Set(["center", "bottom", "top", "topLeft", "bottomLeft"]);
   const FRAME_INTERVAL_MS = 33; // ~30 FPS cap for smooth lyric timing with minimal compositor load
+  const VISUAL_SYNC_LEAD_MS = 115; // Anticipate vocal onset to offset DWM compositing + CSS rise time
 
   let state = {
     desktopLyrics: {
@@ -162,7 +163,7 @@
     }
 
     const localElapsedMs = Math.max(0, performance.now() - state.receivedPerfMs);
-    const computed = basePos + snapshotLagMs + localElapsedMs + offset;
+    const computed = basePos + snapshotLagMs + localElapsedMs + VISUAL_SYNC_LEAD_MS + offset;
     const durationLimit = Number.isFinite(media.durationMs) && media.durationMs > 0
       ? media.durationMs + 1500
       : Number.POSITIVE_INFINITY;
@@ -224,8 +225,10 @@
         ? state.media.durationMs
         : startMs + 4200;
       const rawEndMs = nextLineObj ? nextLineObj.timeMs : fallbackEnd;
-      const durationMs = Math.max(900, Math.min(9500, rawEndMs - startMs));
+      const durationMs = Math.max(350, Math.min(9500, rawEndMs - startMs));
       const progress = Math.max(0, Math.min(1, (songTimeMs - startMs) / durationMs));
+      const speechFraction = Math.max(0.78, Math.min(0.90, 0.91 - durationMs / 32000));
+      const wordProgress = Math.max(0, Math.min(1, progress / speechFraction));
       const isLongInstrumentalGap = (rawEndMs - startMs) > 10500 && (songTimeMs - startMs) > 6500;
 
       return {
@@ -233,7 +236,8 @@
         interlude: !activeLine.text || isLongInstrumentalGap,
         activeIdx,
         lines,
-        progress
+        progress,
+        wordProgress
       };
     }
 
@@ -273,8 +277,8 @@
     }
 
     const weights = words.map((w) => {
-      const lenWeight = Math.max(2.2, Math.min(12, w.length));
-      const punctPause = /[,;:.!?]$/.test(w) ? 1.8 : 0;
+      const lenWeight = Math.max(2.0, Math.min(10, w.length));
+      const punctPause = /[,;:.!?]$/.test(w) ? 0.45 : 0;
       return lenWeight + punctPause;
     });
     const total = weights.reduce((sum, w) => sum + w, 0) || 1;
@@ -549,20 +553,23 @@
       return;
     }
 
-    const effectiveProgress = isSynced ? Math.min(1, progress + 0.035) : 1;
+    const effectiveProgress = isSynced ? Math.min(1, progress + 0.04) : 1;
     let currentIdx = -1;
+    let revealedUntil = isSynced ? 0 : cachedWordEls.length - 1;
 
     for (let i = 0; i < wordTimingsCache.length; i++) {
-      if (progress >= wordTimingsCache[i].start && progress < wordTimingsCache[i].end) {
+      if (effectiveProgress >= wordTimingsCache[i].start) {
+        revealedUntil = i;
+      }
+      if (currentIdx === -1 && progress >= wordTimingsCache[i].start && progress < wordTimingsCache[i].end) {
         currentIdx = i;
-        break;
       }
     }
     if (progress >= 0.999 && wordTimingsCache.length > 0) {
       currentIdx = wordTimingsCache.length - 1;
     }
 
-    const posterSig = `${wordTimingsCacheKey}|${isSynced ? Math.floor(effectiveProgress * 100) : "plain"}|${currentIdx}`;
+    const posterSig = `${wordTimingsCacheKey}|${revealedUntil}|${currentIdx}`;
     if (posterSig === lastWordSignature) {
       return;
     }
@@ -570,7 +577,7 @@
 
     for (let i = 0; i < cachedWordEls.length; i++) {
       const el = cachedWordEls[i];
-      const shouldReveal = !isSynced || i === 0 || effectiveProgress >= (wordTimingsCache[i]?.start ?? 0);
+      const shouldReveal = !isSynced || i <= revealedUntil;
       if (shouldReveal) {
         if (!el.classList.contains("is-revealed")) {
           el.classList.add("is-revealed");
@@ -802,7 +809,7 @@
     }
 
     if (style === "frostedEditorial") {
-      const nextProgressStr = lineState.progress.toFixed(3);
+      const nextProgressStr = (Math.round(lineState.progress * 60) / 60).toFixed(2);
       if (nextProgressStr !== lastProgressStr) {
         lastProgressStr = nextProgressStr;
         stageEl.style.setProperty("--line-progress", nextProgressStr);
@@ -810,18 +817,21 @@
     }
 
     if (!lineState.interlude) {
+      const wordProg = typeof lineState.wordProgress === "number" ? lineState.wordProgress : lineState.progress;
       if (style === "posterPunch") {
-        updatePosterReveal(lineState.progress, lineState.synced);
+        updatePosterReveal(wordProg, lineState.synced);
       } else if (style === "kineticPop" || style === "frostedEditorial") {
-        updateWordHighlightClasses(lineState.progress);
+        updateWordHighlightClasses(wordProg);
       }
     }
   }
 
   function updateStageAudioVars() {
-    const nextBeatScale = (1 + smoothBass * 0.032).toFixed(3);
-    const nextAuraScale = (0.94 + smoothBass * 0.34).toFixed(3);
-    const nextAuraOpacity = Math.min(1, 0.38 + smoothBass * 0.52).toFixed(2);
+    const reactiveOn = state.desktopLyrics?.audioReactive !== false && state.media?.status === "playing";
+    const bassQ = reactiveOn ? Math.round(smoothBass * 60) / 60 : 0;
+    const nextBeatScale = (1 + bassQ * 0.032).toFixed(3);
+    const nextAuraScale = (0.94 + bassQ * 0.34).toFixed(2);
+    const nextAuraOpacity = Math.min(1, 0.38 + bassQ * 0.52).toFixed(2);
 
     if (nextBeatScale !== lastBeatScaleStr) {
       lastBeatScaleStr = nextBeatScale;

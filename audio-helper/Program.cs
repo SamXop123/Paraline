@@ -325,7 +325,8 @@ internal static class WindowZOrderHelper
     private const uint SwpNomove = 0x0002;
     private const uint SwpNoactivate = 0x0010;
     private const uint SwpNoownerzorder = 0x0200;
-    private const uint SwpFlags = SwpNosize | SwpNomove | SwpNoactivate | SwpNoownerzorder;
+    private const uint SwpAsyncwindowpos = 0x4000;
+    private const uint SwpFlags = SwpNosize | SwpNomove | SwpNoactivate | SwpNoownerzorder | SwpAsyncwindowpos;
     private const int SwShowNoActivate = 4;
     private const uint GwHwndNext = 2;
     private const int GwlExstyle = -20;
@@ -549,13 +550,13 @@ internal static class WindowZOrderHelper
             {
                 IntPtr fg = GetForegroundWindow();
                 long nowTicks = Environment.TickCount64;
-                if (fg != lastForeground || nowTicks - lastPeriodicTicks >= 1500)
+                if (fg != lastForeground || nowTicks - lastPeriodicTicks >= 4000)
                 {
                     lastForeground = fg;
                     lastPeriodicTicks = nowTicks;
                     EnforceNow(false);
                 }
-                await Task.Delay(350).ConfigureAwait(false);
+                await Task.Delay(500).ConfigureAwait(false);
             }
             else
             {
@@ -744,7 +745,7 @@ internal static class MediaSessionTracker
                 DetachManager();
             }
 
-            await Task.Delay(350).ConfigureAwait(false);
+            await Task.Delay(string.Equals(_lastStatus, "playing", StringComparison.Ordinal) ? 180 : 450).ConfigureAwait(false);
         }
     }
 
@@ -911,8 +912,8 @@ internal static class MediaSessionTracker
             long projectedPosMs = _lastStatus == "playing"
                 ? _lastAnchorPosMs + Math.Max(0, monoMs - _lastAnchorAtMs)
                 : _lastAnchorPosMs;
-            bool seeked = !trackChanged && Math.Abs(effectivePosMs - projectedPosMs) > 650;
-            bool heartbeatDue = status == "playing" && (monoMs - _lastEmitAtMs >= 10000);
+            bool seeked = !trackChanged && Math.Abs(effectivePosMs - projectedPosMs) > 160;
+            bool heartbeatDue = status == "playing" && (monoMs - _lastEmitAtMs >= 2500);
 
             if (!_wasActive || trackChanged || statusChanged || seeked || heartbeatDue)
             {
