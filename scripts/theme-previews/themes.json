@@ -1,0 +1,45 @@
+{
+  "_comment": "README preview setup per theme. view.layoutWidth = width in px of the virtual screen the theme lays itself out on (the card's 572 px display x the landing-site card zoom); view.visible = fraction of that screen's height in frame, from the bottom (single-edge themes). Settings are the landing-site showcase values.",
+  "polaris": {
+    "global": "ParalinePolaris",
+    "draw": "drawPolaris",
+    "view": { "layoutWidth": 640, "visible": 1 },
+    "settings": { "colorStyle": "polar", "intensity": "high", "density": "high", "motionStyle": "balanced", "frostParticles": "medium" }
+  },
+  "frostbite": {
+    "global": "ParalineFrostbite",
+    "draw": "drawFrostbite",
+    "view": { "layoutWidth": 800, "visible": 1 },
+    "settings": { "colorStyle": "glacier", "density": "medium", "expansion": "bold", "reach": "medium", "glowStrength": "medium", "sensitivity": "high" }
+  },
+  "event-horizon": {
+    "global": "ParalineEventHorizon",
+    "draw": "drawEventHorizon",
+    "view": { "layoutWidth": 572, "visible": 0.45 },
+    "settings": { "colorStyle": "gargantua", "edgeMode": "bottom", "horizonScale": "grand", "sensitivity": "high", "motionStyle": "balanced", "glowStrength": "strong" }
+  },
+  "liquid-chrome": {
+    "global": "ParalineLiquidChrome",
+    "draw": "drawLiquidChrome",
+    "view": { "layoutWidth": 520, "visible": 0.34 },
+    "settings": { "colorStyle": "iridescent", "edgeMode": "bottom", "borderThickness": "thick", "motionStyle": "balanced", "sensitivity": "high", "glowStrength": "strong", "bodyOpacity": "medium" }
+  },
+  "bioluminescence": {
+    "global": "ParalineBioluminescence",
+    "draw": "drawBioluminescence",
+    "view": { "layoutWidth": 572, "visible": 0.38 },
+    "settings": { "colorStyle": "abyssal", "edgeMode": "bottom", "density": "high", "motionStyle": "balanced", "sensitivity": "high", "glowStrength": "strong" }
+  },
+  "patronus-mist": {
+    "global": "ParalinePatronusMist",
+    "draw": "drawPatronusMist",
+    "view": { "layoutWidth": 572, "visible": 0.45 },
+    "settings": { "colorStyle": "silver", "edgeMode": "bottom", "density": "high", "motionStyle": "balanced", "sensitivity": "high", "glowStrength": "strong" }
+  },
+  "bloodlines": {
+    "global": "ParalineBloodlines",
+    "draw": "drawBloodlines",
+    "view": { "layoutWidth": 686, "visible": 1 },
+    "settings": { "colorStyle": "bloodline", "edgeMode": "perimeter", "density": "high", "motionStyle": "balanced", "sensitivity": "high", "glowStrength": "strong" }
+  }
+}
