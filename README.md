@@ -9,6 +9,7 @@
 ### *A desktop audio visualizer that turns your screen edges into motion.*
 
 ![Platform](https://img.shields.io/badge/Platform-Windows-0f172a?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-v3.0.0-0f172a?style=for-the-badge)
 ![Built With](https://img.shields.io/badge/Built%20With-Electron-0f172a?style=for-the-badge)
 ![Audio](https://img.shields.io/badge/Audio-WASAPI%20Loopback-0f172a?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-Active-0f172a?style=for-the-badge)
@@ -116,6 +117,43 @@ Star ⭐️ this repo to stay updated as we ship new features and improvements.
 
 </td>
 <td align="center" width="33%">
+<strong>Polaris</strong> <code>v3.0</code><br/>
+<img src="./previews/polaris-preview.svg" alt="Polaris Preview" width="260"/>
+
+</td>
+<td align="center" width="33%">
+<strong>Frostbite</strong> <code>v3.0</code><br/>
+<img src="./previews/frostbite-preview.svg" alt="Frostbite Preview" width="260"/>
+
+</td>
+</tr>
+<tr>
+<td align="center" width="33%">
+<strong>Event Horizon</strong> <code>v3.0</code><br/>
+<img src="./previews/event-horizon-preview.svg" alt="Event Horizon Preview" width="260"/>
+
+</td>
+<td align="center" width="33%">
+<strong>Liquid Chrome</strong> <code>v3.0</code><br/>
+<img src="./previews/liquid-chrome-preview.svg" alt="Liquid Chrome Preview" width="260"/>
+
+</td>
+<td align="center" width="33%">
+<strong>Bioluminescence</strong> <code>v3.0</code><br/>
+<img src="./previews/bioluminescence-preview.svg" alt="Bioluminescence Preview" width="260"/>
+
+</td>
+</tr>
+<tr>
+<td align="center" width="33%">
+<strong>Patronus Mist</strong> <code>v3.0</code><br/>
+<img src="./previews/patronus-mist-preview.svg" alt="Patronus Mist Preview" width="260"/>
+
+</td>
+<td align="center" width="33%">
+<strong>Bloodlines</strong> <code>v3.0</code><br/>
+<img src="./previews/bloodlines-preview.svg" alt="Bloodlines Preview" width="260"/>
+
 </td>
 <td align="center" width="33%">
 </td>
@@ -187,8 +225,14 @@ Paraline reacts to **actual Windows system audio** using WASAPI loopback capture
 ### 🖥️ Desktop-Native Overlay
 The app runs as a **transparent, always-on-top, click-through overlay**, so the effect feels embedded into the screen instead of floating above your workflow.
 
-### 🎨 13 Bespoke Visual Themes
-Paraline includes 13 hand-crafted themes, each built with its own visual identity, mathematical animation profile, and deep custom controls.
+### 🎨 20 Bespoke Visual Themes
+Paraline ships with **20 hand-crafted themes** (13 classic presets plus 7 new Winter Update themes in v3.0.0), each built with its own visual identity, audio-band response, and deep custom controls.
+
+### 🎵 Live Desktop Lyrics (Behind Open Apps)
+Detects music from **Spotify and active Windows media players** and renders synced lyrics directly onto your wallpaper **behind open app windows**, while your screen-edge visualizer remains on top. Includes 5 typography styles (*Kinetic Reels Pop*, *Poster Emphasis*, *3D Depth Stack*, *Frosted Editorial*, *Beat Glow Line*), ±3000ms sync offset, pause auto-hide, and an instant **`Ctrl+Alt+L`** hotkey toggle.
+
+### 🖥️ Multi-Monitor Studio
+Coordinate visualizers across multi-display desks with **Panoramic Span** (seamless edge stitching with bezel seam suppression), **Desk Symmetry** (bilateral outward mirroring), **Display Split Themes**, and hotplug recovery.
 
 ### 🔀 Dual Theme Layering
 Blend and combine any two visualizer themes simultaneously (Primary + Secondary) with isolated audio physics, customizable opacity, and layer blending for completely unique desktop aesthetics.
@@ -225,7 +269,7 @@ Paraline is designed to stay running in the background without feeling heavy or 
 <tr>
 <td><strong>Flow Border</strong></td>
 <td>Directional light motion traveling around the screen perimeter.</td>
-<td>Direction, speed mode, segment length, glow strength, color style</td>
+<td>Direction, speed mode, segment length, border width, glow strength, color style</td>
 </tr>
 <tr>
 <td><strong>Side Bars</strong></td>
@@ -276,6 +320,41 @@ Paraline is designed to stay running in the background without feeling heavy or 
 <td><strong>Synthwave Horizon</strong></td>
 <td>Retro-futuristic perspective grid and horizon neon glow, anchored to the bottom edge and fading to ambient transparency at idle.</td>
 <td>Color Style (Outrun, Neon Cyan, Cyber Violet, Sunset, Custom), Speed, Horizon Height, Sun Pulse, Glow Strength, Custom Grid & Color Fine-Tuners</td>
+</tr>
+<tr>
+<td><strong>Polaris</strong> <em>(v3.0)</em></td>
+<td>Drifting glacial mist curtains along the upper bezel with frozen light pools and frost particles.</td>
+<td>Color Temperature (Polar, Glacial, Twilight, Custom), Ambient Intensity, Mist Density, Movement Speed, Frost Particles</td>
+</tr>
+<tr>
+<td><strong>Frostbite</strong> <em>(v3.0)</em></td>
+<td>Crystalline hexagonal ice ferns nucleating from corners and expanding to the beat.</td>
+<td>Ice Tint (Glacier, Silver, Midnight, Custom), Frost Density, Expansion Intensity, Maximum Inward Reach, Ice Glow, Audio Sensitivity</td>
+</tr>
+<tr>
+<td><strong>Event Horizon</strong> <em>(v3.0)</em></td>
+<td>Relativistic photon ring and Doppler-shifted accretion filaments blooming from the bezel.</td>
+<td>Color Style (Gargantua, Singularity, Crimson Nova, Monolith, Custom), Edge Mode, Horizon Scale, Sensitivity, Motion Style, Glow Strength</td>
+</tr>
+<tr>
+<td><strong>Liquid Chrome</strong> <em>(v3.0)</em></td>
+<td>Obsidian liquid mercury meniscus gliding along the screen edge with iridescent titanium sheen.</td>
+<td>Color Style (Iridescent, Mercury, Obsidian Chrome, Rose Titanium, Custom), Edge Mode, Border Thickness, Motion Style, Sensitivity, Glow Strength, Body Opacity</td>
+</tr>
+<tr>
+<td><strong>Bioluminescence</strong> <em>(v3.0)</em></td>
+<td>Translucent abyssal jellyfish veils, swaying harmonic tendrils, and treble-sparkling plankton.</td>
+<td>Color Style (Abyssal, Seafoam, Coral Violet, Moon Jelly, Custom), Edge Mode, Veil Density, Motion Style, Sensitivity, Glow Strength</td>
+</tr>
+<tr>
+<td><strong>Patronus Mist</strong> <em>(v3.0)</em></td>
+<td>Ethereal silver-blue mist ribbons and stardust swelling softly on bass hits.</td>
+<td>Color Style (Silver, Ice Blue, Moonlight, Twilight, Custom), Edge Mode, Mist Density, Sensitivity, Motion Style, Glow Strength</td>
+</tr>
+<tr>
+<td><strong>Bloodlines</strong> <em>(v3.0)</em></td>
+<td>Carved bronze edge channels coursed by velvet-crimson streams, astrolabe corner dials, and molten-gold crests.</td>
+<td>Color Style (Bloodline, Winter Blood, Wildfire, Obsidian Gold, Custom), Edge Mode, Channel Density, Motion Style, Sensitivity, Glow Strength</td>
 </tr>
 </table>
 
@@ -368,12 +447,10 @@ more atmospheric, more intentional, and more beautiful to sit in.
 
 ## ✦ Roadmap
 
-- multi-monitor support  
-- more theme presets  
-- smoother startup and background behavior  
-- deeper theme-specific controls  
-- better packaging and release polish  
-- more refined motion systems  
+- screensaver & lock-adjacent ambient lyrics exploration  
+- additional Desktop Lyrics styles & animations  
+- expanded community presets and shader effects  
+- multi-platform exploration  
 
 ---
 
