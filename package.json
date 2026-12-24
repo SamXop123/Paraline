@@ -29,7 +29,7 @@
   "author": "SamXop123",
   "license": "GPL-3.0-only",
   "devDependencies": {
-    "electron": "^44.3.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "vite": "^8.4.4"
   },
