@@ -4,7 +4,7 @@ import { buildPageGraph, buildPageMetadata } from "@/lib/seo";
 const PATH = "/terms";
 const TITLE = "Terms & Conditions";
 const DESCRIPTION =
-  "Read the Paraline Terms & Conditions: open-source MIT license terms and usage disclaimers for the Windows audio visualizer.";
+  "Read the Paraline Terms & Conditions: open-source GNU GPL v3.0 license terms and usage disclaimers for the Windows audio visualizer.";
 
 export const metadata = buildPageMetadata({
   path: PATH,

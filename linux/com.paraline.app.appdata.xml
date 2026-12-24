@@ -3,7 +3,7 @@
   <id>com.paraline.app</id>
   <pkgname>paraline</pkgname>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>GPL-3.0-only</project_license>
   <name>Paraline</name>
   <summary>Desktop audio visualizer with transparent edge-light overlays</summary>
   <description>

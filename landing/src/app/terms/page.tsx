@@ -12,7 +12,7 @@ export default function TermsPage() {
     },
     {
       title: "Open Source Notice",
-      content: "Paraline is an open-source project. While the source code is available under the MIT License, your use of the software hosted or distributed by us is still subject to these terms. Please refer to the LICENSE file in the repository for specific code-level permissions."
+      content: "Paraline is an open-source project. The source code is licensed under the GNU General Public License v3.0 (GPL-3.0), while your use of the software hosted or distributed by us is also subject to these terms. Please refer to the LICENSE file in the repository for the full license text and permissions."
     },
     {
       title: "Usage Disclaimer",

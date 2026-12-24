@@ -143,7 +143,7 @@ Paraline does not replace any of these. Pick Paraline if you want an edge-lighti
 
 ## Frequently asked questions
 
-Is Paraline free and open source? Yes. It is free to download and open source on GitHub. Source: https://github.com/SamXop123/Paraline
+Is Paraline free and open source? Yes. It is free to download and open source on GitHub under the GNU General Public License v3.0 (GPL-3.0). Source: https://github.com/SamXop123/Paraline
 
 Does it work on Windows 10 and 11? Yes, 64-bit versions of both. It does not run on macOS or Linux.
 

@@ -12,6 +12,7 @@
 ![Version](https://img.shields.io/badge/Version-v3.0.0-0f172a?style=for-the-badge)
 ![Built With](https://img.shields.io/badge/Built%20With-Electron-0f172a?style=for-the-badge)
 ![Audio](https://img.shields.io/badge/Audio-WASAPI%20Loopback-0f172a?style=for-the-badge)
+![License](https://img.shields.io/badge/License-GPL--3.0-0f172a?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-Active-0f172a?style=for-the-badge)
 
 Paraline is a Windows desktop visualizer that lives directly on your screen —  
@@ -481,6 +482,12 @@ If you encounter any setup or runtime issues with audio capture, visualizer reac
 It is a layer of motion for the desktop itself.
 
 </div>
+
+---
+
+## ✦ License
+
+Paraline is licensed under the **[GNU General Public License v3.0 (GPL-3.0)](./LICENSE)**.
 
 ---
 

@@ -27,7 +27,7 @@
     "desktop"
   ],
   "author": "SamXop123",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "devDependencies": {
     "electron": "^44.3.0",
     "electron-builder": "^26.18.0",
