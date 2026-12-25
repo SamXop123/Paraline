@@ -148,6 +148,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   desktopLyrics: Object.freeze({
     enabled: false,
     style: "kineticPop",
+    fontStyle: "default",
     position: "center",
     colorMode: "matchTheme",
     customColor: "#ffffff",
@@ -349,7 +350,11 @@ const VALID_BIOLUMINESCENCE_EDGE_MODES = new Set(["bottom", "top", "both", "side
 const VALID_BIOLUMINESCENCE_MOTION_STYLES = new Set(["calm", "balanced", "energetic", "custom"]);
 const VALID_AMBIENT_OPACITY = new Set(["subtle", "medium", "high", "custom"]);
 const VALID_COLOR_MODES = new Set(["manual", "adaptive", "wallpaper"]);
-const VALID_DESKTOP_LYRICS_STYLES = new Set(["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]);
+const VALID_DESKTOP_LYRICS_STYLES = new Set([
+  "kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow",
+  "liquidSweep", "minimalRail", "inkDrift"
+]);
+const VALID_DESKTOP_LYRICS_FONT_STYLES = new Set(["default", "serif", "condensed", "handwritten", "cursive", "cyber"]);
 const VALID_DESKTOP_LYRICS_POSITIONS = new Set(["center", "bottom", "top", "topLeft", "bottomLeft"]);
 const VALID_DESKTOP_LYRICS_COLOR_MODES = new Set(["matchTheme", "white", "warmGold", "cyan", "custom"]);
 const VALID_DESKTOP_LYRICS_DISPLAY_MODES = new Set(["primary", "all"]);
@@ -1105,6 +1110,7 @@ function sanitizeDesktopLyrics(input = {}) {
 
   const enabled = typeof safeInput.enabled === "boolean" ? safeInput.enabled : defaults.enabled;
   const style = pick(safeInput.style, VALID_DESKTOP_LYRICS_STYLES, defaults.style);
+  const fontStyle = pick(safeInput.fontStyle, VALID_DESKTOP_LYRICS_FONT_STYLES, defaults.fontStyle);
   const position = pick(safeInput.position, VALID_DESKTOP_LYRICS_POSITIONS, defaults.position);
   const colorMode = pick(safeInput.colorMode, VALID_DESKTOP_LYRICS_COLOR_MODES, defaults.colorMode);
   const customColor = isValidHex(safeInput.customColor) ? safeInput.customColor : defaults.customColor;
@@ -1140,6 +1146,7 @@ function sanitizeDesktopLyrics(input = {}) {
   return {
     enabled,
     style,
+    fontStyle,
     position,
     colorMode,
     customColor,
