@@ -782,6 +782,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const desktopLyricsEnabledCheckbox = document.getElementById('desktop-lyrics-enabled-checkbox');
     const desktopLyricsControls = document.getElementById('desktop-lyrics-controls');
     const desktopLyricsStyleSelect = document.getElementById('desktop-lyrics-style-select');
+    const desktopLyricsFontStyleSelect = document.getElementById('desktop-lyrics-font-style-select');
+    const desktopLyricsFontPreview = document.getElementById('desktop-lyrics-font-preview');
     const desktopLyricsPositionSelect = document.getElementById('desktop-lyrics-position-select');
     const desktopLyricsColorModeSelect = document.getElementById('desktop-lyrics-color-mode-select');
     const desktopLyricsCustomColorRow = document.getElementById('desktop-lyrics-custom-color-row');
@@ -948,6 +950,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 65);
     }
 
+    function applyDesktopLyricsFontPreview(fontStyle) {
+        if (desktopLyricsFontPreview) {
+            desktopLyricsFontPreview.className = `lyrics-font-preview font-${fontStyle}`;
+        }
+    }
+
     function applyDesktopLyricsUI(dl = {}) {
         const enabled = !!dl.enabled;
         if (desktopLyricsEnabledCheckbox) {
@@ -958,6 +966,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (desktopLyricsStyleSelect && dl.style) {
             desktopLyricsStyleSelect.value = dl.style;
+        }
+        if (desktopLyricsFontStyleSelect) {
+            const fontStyle = dl.fontStyle || 'default';
+            desktopLyricsFontStyleSelect.value = fontStyle;
+            applyDesktopLyricsFontPreview(fontStyle);
         }
         if (desktopLyricsPositionSelect && dl.position) {
             desktopLyricsPositionSelect.value = dl.position;
@@ -1020,6 +1033,14 @@ document.addEventListener('DOMContentLoaded', () => {
             updateDesktopLyricsSetting({ style: e.target.value });
         });
     }
+    if (desktopLyricsFontStyleSelect) {
+        desktopLyricsFontStyleSelect.addEventListener('change', (e) => {
+            const fontStyle = e.target.value;
+            applyDesktopLyricsFontPreview(fontStyle);
+            updateDesktopLyricsSetting({ fontStyle });
+        });
+    }
+
     if (desktopLyricsPositionSelect) {
         desktopLyricsPositionSelect.addEventListener('change', (e) => {
             updateDesktopLyricsSetting({ position: e.target.value });

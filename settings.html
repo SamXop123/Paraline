@@ -4,11 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'">
     <title>Paraline Settings</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="assets/fonts/fonts.css">
     <link rel="stylesheet" href="settings.css">
 </head>
 
@@ -749,7 +747,23 @@
                                 <option value="depth3d">3D Depth Stack</option>
                                 <option value="frostedEditorial">Frosted Editorial</option>
                                 <option value="beatGlow">Beat Glow Line</option>
+                                <option value="liquidSweep">Liquid Sweep (Smooth Wipe)</option>
+                                <option value="minimalRail">Minimal Rail (Editorial Strip)</option>
+                                <option value="inkDrift">Ink Drift (Poetic Fade)</option>
                             </select>
+                        </div>
+
+                        <div class="input-group" style="margin-top: 14px;">
+                            <label for="desktop-lyrics-font-style-select">Font Style</label>
+                            <select class="styled-select" id="desktop-lyrics-font-style-select">
+                                <option value="default">Theme Default (Built-in)</option>
+                                <option value="serif">Editorial Serif (Playfair Display)</option>
+                                <option value="condensed">Tall Condensed (Oswald)</option>
+                                <option value="handwritten">Handwritten Notes (Caveat)</option>
+                                <option value="cursive">Brush Cursive (Dancing Script)</option>
+                                <option value="cyber">Sci-Fi Display (Orbitron)</option>
+                            </select>
+                            <div id="desktop-lyrics-font-preview" class="lyrics-font-preview font-default" aria-hidden="true">Dancing in the neon light</div>
                         </div>
 
                         <div class="input-group" style="margin-top: 14px;">

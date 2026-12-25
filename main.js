@@ -933,6 +933,7 @@ function shouldShowLyricsWindow() {
   return true;
 }
 
+const TALL_LYRICS_STYLES = new Set(["liquidSweep", "minimalRail", "inkDrift"]);
 function computeLyricsWindowBounds(display) {
   const area = display.workArea || display.bounds;
   const dl = visualizerSettings?.desktopLyrics || {};
@@ -942,7 +943,9 @@ function computeLyricsWindowBounds(display) {
 
   const scaleFactor = Math.max(0.72, Math.min(1.35, 0.8 + fontScale * 0.2));
   const baseWidth = style === "posterPunch" ? 700 : 780;
-  const baseHeight = style === "posterPunch" ? 390 : 300;
+  // The two-line calm styles keep a preview line under a hero that can wrap to
+  // three lines at large text sizes, so they get extra height.
+  const baseHeight = style === "posterPunch" || TALL_LYRICS_STYLES.has(style) ? 390 : 300;
   const width = Math.min(area.width, Math.max(560, Math.round(baseWidth * scaleFactor)));
   const height = Math.min(area.height, Math.max(240, Math.round(baseHeight * scaleFactor)));
   const marginX = Math.round(area.width * 0.04);

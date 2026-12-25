@@ -2,8 +2,6 @@
    PARALINE SETTINGS — PREMIUM DESIGN SYSTEM
    ============================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
 :root {
     /* Deep Background Layers */
     --bg-deep: #08090d;
@@ -558,6 +556,31 @@ header p {
     color: var(--text-main);
     padding: 8px;
 }
+
+/* Offline specimen for the Desktop Lyrics font style */
+.lyrics-font-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 72px;
+    margin-top: 10px;
+    padding: 14px 18px;
+    border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid var(--border-subtle);
+    color: #f8fafc;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+}
+
+.lyrics-font-preview.font-default { font-family: "Plus Jakarta Sans", "Inter", "Segoe UI", sans-serif; }
+.lyrics-font-preview.font-serif { font-family: "Playfair Display", Georgia, "Times New Roman", serif; }
+.lyrics-font-preview.font-condensed { font-family: "Oswald", "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif; font-size: 27px; }
+.lyrics-font-preview.font-handwritten { font-family: "Caveat", "Segoe Print", "Segoe UI", cursive; font-size: 30px; }
+.lyrics-font-preview.font-cursive { font-family: "Dancing Script", "Segoe Script", "Segoe UI", cursive; font-size: 28px; }
+.lyrics-font-preview.font-cyber { font-family: "Orbitron", "Bahnschrift", "Segoe UI", sans-serif; font-size: 20px; }
 
 /* ============================================
    COLOR PICKER
