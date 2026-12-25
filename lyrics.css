@@ -196,7 +196,7 @@ body {
 }
 
 .kinetic-context-line {
-  font-size: calc(clamp(14px, 1.9vw, 20px) * var(--lyric-scale));
+  font-size: calc(clamp(14px, 1.9vw, 20px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 600;
   line-height: 1.28;
   letter-spacing: -0.01em;
@@ -205,7 +205,7 @@ body {
 }
 
 .kinetic-hero {
-  font-size: calc(clamp(26px, 4.1vw, 46px) * var(--lyric-scale));
+  font-size: calc(clamp(26px, 4.1vw, 46px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 800;
   line-height: 1.18;
   letter-spacing: -0.028em;
@@ -290,21 +290,21 @@ body {
 }
 
 .depth-slot.slot-prev2 {
-  font-size: calc(clamp(14px, 1.8vw, 19px) * var(--lyric-scale));
+  font-size: calc(clamp(14px, 1.8vw, 19px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 500;
   color: rgba(255, 255, 255, 0.18);
   transform: translate3d(0, -6px, -160px) rotateX(26deg) scale3d(0.84, 0.84, 1);
 }
 
 .depth-slot.slot-prev1 {
-  font-size: calc(clamp(18px, 2.3vw, 25px) * var(--lyric-scale));
+  font-size: calc(clamp(18px, 2.3vw, 25px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 600;
   color: rgba(255, 255, 255, 0.42);
   transform: translate3d(0, -2px, -80px) rotateX(14deg) scale3d(0.92, 0.92, 1);
 }
 
 .depth-slot.slot-active {
-  font-size: calc(clamp(28px, 4vw, 46px) * var(--lyric-scale));
+  font-size: calc(clamp(28px, 4vw, 46px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 700;
   color: #ffffff;
   transform: translate3d(0, 0, 26px) rotateX(0deg);
@@ -315,14 +315,14 @@ body {
 }
 
 .depth-slot.slot-next1 {
-  font-size: calc(clamp(18px, 2.3vw, 25px) * var(--lyric-scale));
+  font-size: calc(clamp(18px, 2.3vw, 25px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 600;
   color: rgba(255, 255, 255, 0.38);
   transform: translate3d(0, 2px, -80px) rotateX(-14deg) scale3d(0.92, 0.92, 1);
 }
 
 .depth-slot.slot-next2 {
-  font-size: calc(clamp(14px, 1.8vw, 19px) * var(--lyric-scale));
+  font-size: calc(clamp(14px, 1.8vw, 19px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 500;
   color: rgba(255, 255, 255, 0.16);
   transform: translate3d(0, 6px, -160px) rotateX(-26deg) scale3d(0.84, 0.84, 1);
@@ -371,7 +371,7 @@ body {
 
 .editorial-prev,
 .editorial-next {
-  font-size: calc(clamp(13px, 1.5vw, 17px) * var(--lyric-scale));
+  font-size: calc(clamp(13px, 1.5vw, 17px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 500;
   line-height: 1.32;
   color: rgba(226, 232, 240, 0.48);
@@ -379,7 +379,7 @@ body {
 
 .editorial-active {
   position: relative;
-  font-size: calc(clamp(22px, 3vw, 36px) * var(--lyric-scale));
+  font-size: calc(clamp(22px, 3vw, 36px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 700;
   line-height: 1.22;
   letter-spacing: -0.02em;
@@ -455,7 +455,7 @@ body {
 
 .beatglow-hero {
   font-family: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
-  font-size: calc(clamp(28px, 4.4vw, 50px) * var(--lyric-scale));
+  font-size: calc(clamp(28px, 4.4vw, 50px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 700;
   line-height: 1.16;
   letter-spacing: -0.028em;
@@ -465,7 +465,7 @@ body {
 }
 
 .beatglow-next {
-  font-size: calc(clamp(14px, 1.7vw, 19px) * var(--lyric-scale));
+  font-size: calc(clamp(14px, 1.7vw, 19px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
   font-weight: 500;
   color: rgba(255, 255, 255, 0.36);
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
@@ -559,6 +559,315 @@ body {
 .poster-word.is-revealed {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+}
+
+/* =========================================================
+   SHARED: the three calm styles react through the aura / rail, not by
+   scaling the whole stage (keeps text from re-rasterizing on every kick)
+   ========================================================= */
+.style-liquidSweep .lyrics-stage,
+.style-minimalRail .lyrics-stage,
+.style-inkDrift .lyrics-stage {
+  transform: none;
+}
+
+.style-liquidSweep .lyrics-aura,
+.style-inkDrift .lyrics-aura {
+  opacity: calc(var(--aura-opacity) * 0.72);
+}
+
+/* =========================================================
+   STYLE 6: LIQUID SWEEP (smooth horizontal fill wipe)
+   ========================================================= */
+.sweep-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 10px;
+}
+
+.sweep-line {
+  position: relative;
+  font-size: calc(clamp(26px, 4.1vw, 46px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.024em;
+  color: #ffffff;
+  animation: sweepLineIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Shadow-only copy of the line behind the words: gradient-clipped text cannot
+   carry its own text-shadow in Chromium (the shadow paints over the fill). */
+.sweep-line[data-text]::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  color: transparent;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.sweep-word {
+  --word-sweep: -12%;
+  --sweep-lit: #ffffff;
+  --sweep-dim: rgba(255, 255, 255, 0.34);
+  display: inline-block;
+  /* Padding (cancelled by margin) lets the fill cover ink that leaves the line box */
+  padding: 0.16em 0.08em;
+  margin: -0.16em -0.08em;
+  background-image: linear-gradient(
+    90deg,
+    var(--sweep-lit) calc(var(--word-sweep) - 12%),
+    var(--sweep-dim) calc(var(--word-sweep) + 12%)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.sweep-word.is-past {
+  --word-sweep: 112%;
+}
+
+.sweep-word.is-current {
+  --sweep-lit: color-mix(in srgb, #ffffff 76%, var(--lyric-accent));
+}
+
+.sweep-next {
+  font-size: calc(clamp(15px, 1.9vw, 20px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.4);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes sweepLineIn {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* =========================================================
+   STYLE 7: MINIMAL RAIL (left accent editorial strip)
+   ========================================================= */
+.style-minimalRail .lyrics-stage {
+  align-items: flex-start;
+}
+
+/* The eyebrow already shows the track */
+.style-minimalRail .track-pill {
+  display: none;
+}
+
+.style-minimalRail .lyrics-aura {
+  left: 24%;
+  width: clamp(150px, 26vw, 260px);
+  height: clamp(70px, 24vh, 130px);
+  opacity: calc(var(--aura-opacity) * 0.32);
+}
+
+.rail-block {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 0 4px 20px;
+  text-align: left;
+}
+
+.rail-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2.5px;
+  border-radius: 2px;
+  background: rgba(var(--lyric-accent-rgb), 0.26);
+  overflow: hidden;
+  opacity: calc(0.72 + var(--bass-level, 0) * 0.28);
+  transform: scaleX(calc(1 + var(--bass-level, 0) * 0.6));
+  transform-origin: left center;
+}
+
+.rail-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--lyric-accent);
+  transform: scaleY(var(--line-progress));
+  transform-origin: center top;
+  transition: transform 140ms linear;
+}
+
+.rail-eyebrow {
+  max-width: 100%;
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: calc(11px * var(--lyric-scale));
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.58);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-active {
+  font-family: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: calc(clamp(24px, 3.6vw, 40px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.022em;
+  color: #ffffff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+  animation: railLineIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rail-next {
+  font-size: calc(clamp(14px, 1.7vw, 18px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
+  font-weight: 500;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.38);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  animation: railNextIn 420ms ease both;
+}
+
+@keyframes railLineIn {
+  0% { opacity: 0; transform: translate3d(-8px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes railNextIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+/* =========================================================
+   STYLE 8: INK DRIFT (calm word-by-word upward fade)
+   ========================================================= */
+.ink-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 14px;
+}
+
+.ink-line {
+  font-size: calc(clamp(24px, 3.8vw, 42px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.018em;
+  color: #ffffff;
+}
+
+.ink-word {
+  display: inline-block;
+  opacity: 0.34;
+  transform: translate3d(0, 7px, 0);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition:
+    opacity 640ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 640ms cubic-bezier(0.22, 1, 0.36, 1),
+    text-shadow 640ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ink-word.is-past,
+.ink-word.is-current {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.ink-word.is-current {
+  text-shadow: 0 0 16px rgba(var(--lyric-accent-rgb), 0.55);
+}
+
+.ink-next {
+  font-size: calc(clamp(14px, 1.7vw, 18px) * var(--lyric-scale) * var(--lyric-font-boost, 1));
+  font-weight: 500;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.32);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  animation: railNextIn 700ms ease both;
+}
+
+/* =========================================================
+   FONT STYLES (Settings > Font Style)
+   "default" matches none of these rules, so every animation style keeps its
+   built-in typeface. All fonts are bundled in assets/fonts.
+   ========================================================= */
+.lyrics-root.font-serif {
+  --lyric-font-family: "Playfair Display", Georgia, "Times New Roman", serif;
+}
+
+.lyrics-root.font-condensed {
+  --lyric-font-family: "Oswald", "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+  --lyric-font-boost: 1.08;
+}
+
+.lyrics-root.font-handwritten {
+  --lyric-font-family: "Caveat", "Segoe Print", "Segoe UI", cursive;
+  --lyric-font-boost: 1.16;
+}
+
+.lyrics-root.font-cursive {
+  --lyric-font-family: "Dancing Script", "Segoe Script", "Segoe UI", cursive;
+  --lyric-font-boost: 1.12;
+}
+
+.lyrics-root.font-cyber {
+  --lyric-font-family: "Orbitron", "Bahnschrift", "Segoe UI", sans-serif;
+  --lyric-font-boost: 0.84;
+}
+
+.lyrics-root:is(.font-serif, .font-condensed, .font-handwritten, .font-cursive, .font-cyber)
+  :is(.depth-slot, .beatglow-hero, .beatglow-next, .poster-row, .kinetic-hero, .kinetic-context-line, .editorial-card,
+    .sweep-line, .sweep-next, .rail-active, .rail-next, .ink-line, .ink-next) {
+  font-family: var(--lyric-font-family);
+}
+
+/* Serif and condensed faces need less negative tracking than the sans defaults */
+.lyrics-root.font-serif :is(.depth-slot, .beatglow-hero, .beatglow-next, .poster-row, .kinetic-hero, .kinetic-context-line, .editorial-active, .sweep-line, .rail-active, .ink-line) {
+  letter-spacing: -0.012em;
+}
+
+.lyrics-root.font-condensed :is(.depth-slot, .beatglow-hero, .beatglow-next, .poster-row, .kinetic-hero, .kinetic-context-line, .editorial-active, .sweep-line, .rail-active, .ink-line) {
+  letter-spacing: 0.004em;
+}
+
+.lyrics-root.font-condensed .poster-row {
+  line-height: 1.06;
+}
+
+/* The large Beat Glow hero has the least vertical headroom at 180% text size */
+.lyrics-root.font-condensed .beatglow-hero {
+  --lyric-font-boost: 1.03;
+}
+
+/* Scripts: untouched tracking keeps letters joined, and tall strokes need room */
+.lyrics-root:is(.font-handwritten, .font-cursive)
+  :is(.depth-slot, .beatglow-hero, .beatglow-next, .poster-row, .kinetic-hero, .kinetic-context-line, .editorial-active, .sweep-line, .rail-active, .ink-line) {
+  letter-spacing: normal;
+}
+
+.lyrics-root:is(.font-handwritten, .font-cursive) .poster-row {
+  line-height: 1.1;
+}
+
+/* Small context lines need extra size to stay readable in a script face */
+.lyrics-root:is(.font-handwritten, .font-cursive) :is(.beatglow-next, .kinetic-context-line, .sweep-next, .rail-next, .ink-next) {
+  --lyric-font-boost: 1.4;
+}
+
+/* Never force scripts into all caps */
+.lyrics-root:is(.font-handwritten, .font-cursive) .poster-stage {
+  text-transform: none;
+}
+
+/* Orbitron is very wide: tighten tracking */
+.lyrics-root.font-cyber :is(.depth-slot, .beatglow-hero, .beatglow-next, .poster-row, .kinetic-hero, .kinetic-context-line, .editorial-active, .sweep-line, .rail-active, .ink-line) {
+  letter-spacing: -0.04em;
 }
 
 /* Instrumental interlude dots */
