@@ -1451,6 +1451,7 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
   const defaults = {
     enabled: false,
     style: "kineticPop",
+    fontStyle: "default",
     position: "center",
     colorMode: "matchTheme",
     customColor: "#ffffff",
@@ -1469,8 +1470,19 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
   assert.strictEqual(DEFAULT_SETTINGS.shortcuts.toggleLyrics, "Ctrl+Alt+L");
 
   const dl = (input) => sanitizeSettings({ desktopLyrics: input }).desktopLyrics;
-  for (const style of ["kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow"]) {
+  for (const style of [
+    "kineticPop", "posterPunch", "depth3d", "frostedEditorial", "beatGlow",
+    "liquidSweep", "minimalRail", "inkDrift"
+  ]) {
     assert.strictEqual(dl({ style }).style, style);
+  }
+  for (const style of ["LiquidSweep", "minimal-rail", "inkdrift", "sweep"]) {
+    assert.strictEqual(dl({ style }).style, "kineticPop");
+  }
+  const repoFile = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+  for (const style of ["liquidSweep", "minimalRail", "inkDrift"]) {
+    assert.match(repoFile("settings.html"), new RegExp(`<option value="${style}">`));
+    assert.match(repoFile("lyrics.js"), new RegExp(`"${style}"`));
   }
   for (const position of ["center", "bottom", "top", "topLeft", "bottomLeft"]) {
     assert.strictEqual(dl({ position }).position, position);
@@ -1482,9 +1494,17 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
     assert.strictEqual(dl({ displayMode }).displayMode, displayMode);
   }
 
+  for (const fontStyle of ["default", "serif", "condensed", "handwritten", "cursive", "cyber"]) {
+    assert.strictEqual(dl({ fontStyle }).fontStyle, fontStyle);
+  }
+  for (const fontStyle of ["comicSans", "Serif", "", 3, null]) {
+    assert.strictEqual(dl({ fontStyle }).fontStyle, "default");
+  }
+
   const invalid = dl({
     enabled: "yes",
     style: "marquee3000",
+    fontStyle: "comicSans",
     position: "floating",
     colorMode: "neon",
     customColor: "red",
@@ -1499,6 +1519,7 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
   assert.deepStrictEqual(invalid, {
     enabled: false,
     style: "kineticPop",
+    fontStyle: "default",
     position: "center",
     colorMode: "matchTheme",
     customColor: "#ffffff",
@@ -1526,6 +1547,19 @@ test("settingsStore - desktopLyrics exposes frozen defaults and sanitizes option
   );
 });
 
+
+test("desktop lyrics fonts - every font in fonts.css is bundled locally as WOFF2", () => {
+  const fontsDir = path.join(__dirname, "..", "assets", "fonts");
+  const css = fs.readFileSync(path.join(fontsDir, "fonts.css"), "utf8");
+  const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((match) => match[1]);
+
+  assert.strictEqual(urls.length, 8);
+  for (const url of urls) {
+    assert.match(url, /^\.\/[a-z0-9-]+\.woff2$/, `not a local font url: ${url}`);
+    const bytes = fs.readFileSync(path.join(fontsDir, url));
+    assert.strictEqual(bytes.subarray(0, 4).toString("latin1"), "wOF2", `bad WOFF2 header: ${url}`);
+  }
+});
 
 test("settingsStore - createDefaultSettings clones nested arrays, accepts duplicate Copy names, and preserves partial non-legacy objects", () => {
   const d1 = createDefaultSettings();
