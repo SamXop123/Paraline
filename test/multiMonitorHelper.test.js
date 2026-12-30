@@ -56,6 +56,12 @@ test("multiMonitorHelper - filterDisplays edge cases and modes", () => {
     [DISPLAY_B, DISPLAY_C]
   );
 
+  // Target Mode: secondary fallback with null primaryDisplay returns matched display, never [null]
+  assert.deepStrictEqual(
+    filterDisplays([DISPLAY_A, DISPLAY_A], null, { targetMode: "secondary" }),
+    [DISPLAY_A]
+  );
+
   // Target Mode: custom with valid IDs
   assert.deepStrictEqual(
     filterDisplays(allDisplays, DISPLAY_A, { targetMode: "custom", customDisplayIds: ["2", "3"] }),
