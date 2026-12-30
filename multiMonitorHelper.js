@@ -37,7 +37,11 @@ function filterDisplays(displays = [], primaryDisplay = null, multiMonitorConfig
     case "secondary": {
       const secondaries = displays.filter((d) => d.id !== primaryId);
       // Fallback to primary if no secondary monitors exist
-      return secondaries.length > 0 ? secondaries : (displays.find((d) => d.id === primaryId) ? [primaryDisplay] : [displays[0]]);
+      if (secondaries.length > 0) {
+        return secondaries;
+      }
+      const primary = displays.find((d) => d.id === primaryId);
+      return primary ? [primary] : [displays[0]];
     }
 
     case "custom": {
