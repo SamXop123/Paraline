@@ -6979,3 +6979,169 @@ test("multiMonitorThemes - shared hexToHsl, custom multipliers, pause freeze, an
   assert.deepStrictEqual(aurSecond.ops, aurFirst.ops);
   assert.strictEqual(aurSecond.saves, aurSecond.restores);
 });
+
+test("multiMonitorThemes - auroraDrift palette gating, layer density, audio bands, driftSpeed freeze, and safe stops", () => {
+  loadTheme("shared.js");
+  loadTheme("auroraDrift.js");
+
+  function makeAuroraCtx() {
+    const fills = [];
+    const strokes = [];
+    const gradients = [];
+    const ctx = {
+      fills,
+      strokes,
+      gradients,
+      saves: 0,
+      restores: 0,
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      shadowBlur: 0,
+      shadowColor: "transparent",
+      lineWidth: 1,
+      lineCap: "butt",
+      lineJoin: "miter",
+      strokeStyle: "",
+      fillStyle: "",
+      save() { ctx.saves += 1; },
+      restore() { ctx.restores += 1; },
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      fillRect() {},
+      fill() { fills.push(ctx.fillStyle); },
+      stroke() { strokes.push({ strokeStyle: ctx.strokeStyle, lineWidth: ctx.lineWidth }); },
+      createLinearGradient() {
+        const stops = [];
+        const g = {
+          stops,
+          addColorStop(offset, color) {
+            assert.ok(offset >= 0 && offset <= 1, `Gradient offset out of bounds: ${offset}`);
+            stops.push({ offset, color });
+          }
+        };
+        gradients.push(g);
+        return g;
+      }
+    };
+    return ctx;
+  }
+
+  // 1. Preset colorPalette ignores leftover gradientStops; "custom" uses gradientStops
+  const emeraldCtx = makeAuroraCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({
+    context: emeraldCtx,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    settings: {
+      colorPalette: "emeraldSky",
+      gradientStops: [{ pos: 0, color: "#ff0000" }, { pos: 1, color: "#ff0000" }]
+    }
+  });
+  const emeraldHue = parseHue(emeraldCtx.fills[0].stops[1].color);
+  assert.ok(emeraldHue >= 135 && emeraldHue <= 195, `Expected emeraldSky hue, got ${emeraldHue}`);
+
+  const customColorCtx = makeAuroraCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({
+    context: customColorCtx,
+    width: 1920,
+    height: 1080,
+    time: 1.05,
+    smoothedLevel: 0.4,
+    settings: {
+      colorPalette: "custom",
+      gradientStops: [{ pos: 0, color: "#ff0000" }, { pos: 1, color: "#ff0000" }]
+    }
+  });
+  const customHue = parseHue(customColorCtx.fills[0].stops[1].color);
+  assert.ok(customHue <= 5 || customHue >= 355, `Expected red custom hue, got ${customHue}`);
+  assert.strictEqual(customColorCtx.saves, customColorCtx.restores);
+
+  // 2. layerDensity presets ignore layerCount unless layerDensity === "custom"
+  const lightCtx = makeAuroraCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({
+    context: lightCtx,
+    width: 1920,
+    height: 1080,
+    time: 1.1,
+    smoothedLevel: 0.4,
+    settings: { layerDensity: "light", layerCount: 6 }
+  });
+  assert.strictEqual(lightCtx.fills.length, 3);
+
+  const customLayerCtx = makeAuroraCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({
+    context: customLayerCtx,
+    width: 1920,
+    height: 1080,
+    time: 1.15,
+    smoothedLevel: 0.4,
+    settings: { layerDensity: "custom", layerCount: 2 }
+  });
+  assert.strictEqual(customLayerCtx.fills.length, 2);
+
+  // 3. Extreme atmosphericFade keeps gradient stop offsets in [0, 1] without throwing
+  const fadeCtx = makeAuroraCtx();
+  assert.doesNotThrow(() => {
+    window.ParalineAuroraDrift.drawAuroraDrift({
+      context: fadeCtx,
+      width: 1920,
+      height: 1080,
+      time: 1.2,
+      smoothedLevel: 0.5,
+      settings: { atmosphericFade: 2.5 }
+    });
+  });
+
+  // 4. driftSpeed: 0 with motionSpeed: "custom" freezes horizon & layer colors across frames
+  loadTheme("auroraDrift.js");
+  const freeze1 = makeAuroraCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({
+    context: freeze1,
+    width: 1920,
+    height: 1080,
+    time: 1.0,
+    smoothedLevel: 0.4,
+    audioBands: { bass: 0.4, mids: 0.4, highs: 0.4 },
+    settings: { colorPalette: "cyanViolet", motionSpeed: "custom", driftSpeed: 0 }
+  });
+  const freeze2 = makeAuroraCtx();
+  window.ParalineAuroraDrift.drawAuroraDrift({
+    context: freeze2,
+    width: 1920,
+    height: 1080,
+    time: 10.0,
+    smoothedLevel: 0.4,
+    audioBands: { bass: 0.4, mids: 0.4, highs: 0.4 },
+    settings: { colorPalette: "cyanViolet", motionSpeed: "custom", driftSpeed: 0 }
+  });
+  assert.strictEqual(
+    parseHue(freeze2.fills[0].stops[1].color),
+    parseHue(freeze1.fills[0].stops[1].color)
+  );
+  assert.strictEqual(
+    parseHue(freeze2.fills[2].stops[1].color),
+    parseHue(freeze1.fills[2].stops[1].color)
+  );
+
+  // 5. audioReactivity multiplier supports presets and custom frequency influences
+  assert.strictEqual(window.ParalineAuroraDrift.getAuroraDriftAudioMultiplier({ audioReactivity: "subtle" }), 1.8);
+  assert.strictEqual(window.ParalineAuroraDrift.getAuroraDriftAudioMultiplier({ audioReactivity: "responsive" }), 5.5);
+  assert.ok(
+    window.ParalineAuroraDrift.getAuroraDriftAudioMultiplier({
+      audioReactivity: "custom",
+      bassInfluence: 2.0,
+      midInfluence: 2.0,
+      highShimmer: 2.0
+    }) > window.ParalineAuroraDrift.getAuroraDriftAudioMultiplier({
+      audioReactivity: "custom",
+      bassInfluence: 0.2,
+      midInfluence: 0.2,
+      highShimmer: 0.2
+    })
+  );
+});
