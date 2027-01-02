@@ -485,6 +485,67 @@ header p {
     letter-spacing: 0.15px;
 }
 
+.theme-properties-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.theme-properties-header h3 {
+    margin-bottom: 0;
+}
+
+.theme-custom-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    font-family: inherit;
+    font-size: 0.71rem;
+    font-weight: 450;
+    letter-spacing: 0.1px;
+    color: var(--text-secondary);
+    line-height: 1;
+    cursor: pointer;
+    transition: all var(--duration-normal) var(--ease-smooth);
+}
+
+.theme-custom-hint:hover {
+    background: rgba(0, 212, 255, 0.06);
+    border-color: rgba(0, 212, 255, 0.24);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.theme-custom-hint .custom-asterisk {
+    color: var(--accent);
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1;
+    transform: translateY(1px);
+}
+
+.theme-custom-hint strong {
+    color: var(--text-main);
+    font-weight: 600;
+}
+
+.theme-custom-hint .hint-chevron {
+    color: var(--text-muted);
+    transition: transform var(--duration-fast) var(--ease-smooth), color var(--duration-fast) var(--ease-smooth);
+}
+
+.theme-custom-hint:hover .hint-chevron {
+    color: var(--accent);
+    transform: translateX(2px);
+}
+
 .setting-desc {
     color: var(--text-secondary);
     font-size: 0.8rem;

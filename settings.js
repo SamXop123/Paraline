@@ -176,11 +176,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let cachedSettings = {};
 
+    const themeCustomHint = document.getElementById('theme-custom-hint');
+    if (themeCustomHint) {
+        themeCustomHint.addEventListener('click', () => {
+            const advancedNavBtn = document.querySelector('.nav-btn[data-target="advanced"]');
+            if (advancedNavBtn) {
+                advancedNavBtn.click();
+            }
+        });
+    }
+
+    function updateThemeCustomHintVisibility() {
+        const customHint = document.getElementById('theme-custom-hint');
+        if (!customHint) return;
+        const dropdowns = document.querySelectorAll('#dynamic-theme-settings .theme-trigger');
+        const hasSelectedCustom = Array.from(dropdowns).some(dd => dd.value === 'custom');
+        customHint.style.display = hasSelectedCustom ? 'inline-flex' : 'none';
+    }
+
     function renderThemeSettings(themeId) {
         const container = document.getElementById('dynamic-theme-settings');
         container.innerHTML = '';
         const schema = THEMES_SCHEMA[themeId];
-        if (!schema) return;
+        if (!schema) {
+            updateThemeCustomHintVisibility();
+            return;
+        }
         
         const currentThemeObj = cachedSettings[themeId] || {};
 
@@ -216,6 +237,8 @@ document.addEventListener('DOMContentLoaded', () => {
             div.appendChild(select);
             container.appendChild(div);
         }
+
+        updateThemeCustomHintVisibility();
         
         updateAdvancedSliders(themeId);
         if (typeof toggleAdvancedControls === 'function') {
@@ -2054,6 +2077,7 @@ refreshThemeProfiles();
             [selectedTheme]: themePatch
         });
 
+        updateThemeCustomHintVisibility();
         updateDotParticlesBeatControlsVisibility();
     }
 
@@ -2908,6 +2932,7 @@ refreshThemeProfiles();
                         dd.value = themeData[key];
                     }
                 });
+                updateThemeCustomHintVisibility();
                 if (Array.isArray(themeData.customColors) && themeData.customColors.length === 3) {
                     if (color1) color1.value = themeData.customColors[0];
                     if (color2) color2.value = themeData.customColors[1];

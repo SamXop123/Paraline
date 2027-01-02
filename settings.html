@@ -174,7 +174,14 @@
 
 
                 <div class="settings-group">
-                    <h3>Theme Properties</h3>
+                    <div class="theme-properties-header">
+                        <h3>Theme Properties</h3>
+                        <button type="button" id="theme-custom-hint" class="theme-custom-hint" style="display: none;" title="Open Advanced Settings">
+                            <span class="custom-asterisk" aria-hidden="true">*</span>
+                            <span>Custom values can be edited in the <strong>Advanced</strong> tab</span>
+                            <svg class="hint-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </button>
+                    </div>
                     <div id="dynamic-theme-settings">
                         <!-- Populated dynamically by settings.js based on selected theme -->
                     </div>
